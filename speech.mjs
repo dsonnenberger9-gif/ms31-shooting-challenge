@@ -37,7 +37,8 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     session.interimResults = true;
     session.maxAlternatives = 1;
     const current = () => active && recognition === session;
-    const handled = new Set();
+    const handled = new Map();
+    if(env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,8));}catch{}}
     let noSpeech = false;
     let speechEndedAt=null;
     session.onspeechstart=()=>{speechEndedAt=null;};
@@ -55,27 +56,25 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
         recognition = null;
         try { session.abort(); } catch {}
         listen();
-      },2000);
+      },400);
     };
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
       for (let index = resultIndex; index < results.length; index++) {
-        if (handled.has(index)) continue;
-        const result = results[index];
-        const zone = shotCommand(result[0].transcript);
-        if (zone === null) {
-          if (result.isFinal) onStatus('Sag Treffer oder Daneben.');
-          continue;
-        }
-        failures = 0;
-        const time = now();
-        if (lastShot?.session !== session && lastShot?.zone === zone && time - lastShot.time < 250) {
-          handled.add(index);
-          onStatus(zone === 7 ? 'Treffer bereits gebucht' : 'Daneben bereits gebucht');
-        } else if (onShot(zone)) {
-          handled.add(index);
-          lastShot = {zone,time,session};
-          onStatus((zone === 7 ? '✓ Treffer gebucht' : '✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(time-speechEndedAt))+' ms nach Sprachende'));
+        if(!current())break;
+        const result=results[index];
+        const words=result[0].transcript.toLocaleLowerCase('de-DE').replace(/[^a-zäöüß\s]/g,' ').trim().split(/\s+/);
+        const commands=words.map(shotCommand);
+        if(!commands.length||commands.some(z=>z===null)){if(result.isFinal)onStatus('Sag Treffer oder Daneben.');continue;}
+        const booked=handled.get(index)||[];
+        if(booked.some((z,i)=>commands[i]!==z))continue;
+        for(let i=booked.length;i<commands.length&&current();i++){
+          const zone=commands[i],time=now();
+          if(lastShot?.session!==session&&lastShot?.zone===zone&&time-lastShot.time<250){booked.push(zone);handled.set(index,booked);continue;}
+          if(!onShot(zone))break;
+          booked.push(zone);handled.set(index,booked);
+          failures=0;lastShot={zone,time,session};
+          onStatus((zone===7?'✓ Treffer gebucht':'✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(time-speechEndedAt))+' ms nach Sprachende'));
         }
       }
     };
@@ -94,7 +93,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       clearTimeout(recovery);
       recognition = null;
-      restart = setTimeout(listen,failures ? 500 : noSpeech ? 150 : 0);
+      restart = setTimeout(listen,failures ? 500 : noSpeech ? 50 : 0);
     };
     try { session.start(); } catch { stop('Mikrofon konnte nicht gestartet werden.'); }
   }
