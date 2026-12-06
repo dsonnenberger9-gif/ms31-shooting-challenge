@@ -158,3 +158,8 @@ summary { min-height: 32px; }
 .goal.voice-goal .plate {border-radius:50%;background:#263747;color:#c6d2dd;transition:none;touch-action:manipulation;}
 .goal.voice-goal .plate.last-hit {background:#16803c;border-color:#a1ffc2;color:white;box-shadow:0 0 16px #56e298b3;}
 .goal.voice-goal .plate .voice-number {display:none;}
+
+.goal.voice-goal .plate.hit-held {background:#16a34a;border-color:#b4ffca;color:#fff;box-shadow:0 0 18px #22c55e,inset 0 0 12px #86efac;}
+.goal .miss.miss-flash {animation:miss-pulse .65s ease-out;}
+@keyframes miss-pulse {0%,35%{background:#ff243d;color:white;box-shadow:0 0 24px 8px #ff334b99;border-color:#fff;}100%{box-shadow:none;}}
+@media(prefers-reduced-motion:reduce){.goal .miss.miss-flash{animation:none}.goal .miss.last-miss{background:#e11d48;color:white;}}
