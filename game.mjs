@@ -64,7 +64,7 @@ export function score(game, shots) {
   return s.points;
 }
 function turnComplete(game, player) {
-  return !!player.timedOut || player.shots.length >= game.limit ||
+  return !!player.timedOut || (game.mode !== 'rapid' && player.shots.length >= game.limit) ||
     (['classic','sniper','speed'].includes(game.mode) && stats(player.shots, game.limit).fourAt > 0);
 }
 export function winners(game) {
@@ -95,6 +95,7 @@ export function turn(game) {
 }
 export function shoot(game, zone) {
   const active = turn(game);
+  if (active && !active.playoff && game.mode==='rapid' && game.players[active.index].startedAt && Date.now()-game.players[active.index].startedAt>=game.duration*1000) return [];
   if (!active || active.reveal || !Number.isInteger(zone) || zone < 0 || zone > 4) return [];
   if (active.playoff) {
     active.playoff.shots.push(zone);
@@ -119,6 +120,7 @@ export function undo(game) {
         game.players[current.index].revealed = [];
       }
       player.shots.pop();
+      if(game.mode==='rapid' && player.timedOut){player.timedOut=false;player.startedAt=Date.now()-Math.min(game.duration*1000-1000,player.shots.at(-1)?.elapsed||0);}
     }
   }
   game.finishedAt = null;
@@ -135,15 +137,15 @@ export function nextSeriesGame(series) {
 export function seriesTotals(series, current) {
   const games=[...series.rounds,...(current && !series.rounds.some(g=>g.id===current.id)?[current]:[])];
   return series.players.map(p=>{
-    const total={id:p.id,name:p.name,hits:0,shots:0,misses:0,wins:0,points:0,snipers:0,fields:0};
+    const total={id:p.id,name:p.name,hits:0,shots:0,misses:0,wins:0,points:0,snipers:0,fields:0,time:0};
     for(const g of games){
       const index=g.players.findIndex(x=>x.id===p.id);
       if(index<0) continue;
       const shots=g.players[index].shots, st=stats(shots,g.limit,g.mode);
-      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=g.mode==='classic'?st.unique:score(g,shots);total.fields+=st.unique;total.snipers+=Number(!!st.fourAt);
+      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=['classic','speed'].includes(g.mode)?st.unique:score(g,shots);total.time+=g.mode==='speed'&&st.fourAt?(shots[st.fourAt-1].elapsed||0):0;total.fields+=st.unique;total.snipers+=Number(!!st.fourAt);
       const w=winners(g);if(g.finishedAt && w.length===1 && w[0]===index)total.wins++;
       for(const round of g.tiebreak){const j=round.players.indexOf(index);if(j>=0 && round.shots[j]!==undefined){total.shots++;if(round.shots[j]<4)total.hits++;else total.misses++;}}
     }
     return {...total,rate:total.shots?100*total.hits/total.shots:0};
-  }).sort((a,b)=>series.settings.mode==='classic'?(b.wins-a.wins||b.fields-a.fields||a.shots-b.shots):b.rate-a.rate);
+  }).sort((a,b)=>series.settings.mode==='classic'?(b.wins-a.wins||b.fields-a.fields||a.shots-b.shots):(b.wins-a.wins||b.points-a.points||(series.settings.mode==='speed'?a.time-b.time:0)||b.rate-a.rate));
 }
