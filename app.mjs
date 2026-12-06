@@ -38,7 +38,7 @@ const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
 let tvRoom=null,tvBusy=false,tvDirty=false;
 try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
 const tvButton=document.createElement('button');
-tvButton.textContent=tvRoom?'▣ TV · Wiederverbinden':'▣ TV / Cast';
+tvButton.textContent=tvRoom?'▣ TV / Cast · Wiederverbinden':'▣ TV / Cast';
 tvButton.setAttribute('aria-label','TV und zweiten Bildschirm verbinden');
 nav.parentNode.append(tvButton);
 function tvSnapshot(){
@@ -59,9 +59,9 @@ async function tvPublish(){
  const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),5000);
  const response=await fetch(tvServer+'/room/'+room.id,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.token},body:JSON.stringify(tvSnapshot()),signal:controller.signal}).finally(()=>clearTimeout(timer));
  if(!response.ok)throw Error('TV '+response.status);
- if(tvRoom===room)tvButton.textContent='▣ TV · verbunden';
+ if(tvRoom===room)tvButton.textContent='▣ TV / Cast · verbunden';
  }
- }catch{if(tvRoom)tvButton.textContent='TV · Verbindung gestört';}
+ }catch{if(tvRoom)tvButton.textContent='▣ TV / Cast · gestört';}
  finally{tvBusy=false;}
 }
 tvButton.addEventListener('click',()=>{
@@ -455,7 +455,7 @@ if ('serviceWorker' in navigator) {
     if (controller && workers.controller !== controller && !storageError) location.reload();
     controller = workers.controller;
   });
-  const registration = workers.register('./sw.js');
+  const registration = workers.register('./sw.js',{updateViaCache:'none'});
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && navigator.onLine) {
       registration.then(worker => worker.update()).catch(() => {});
