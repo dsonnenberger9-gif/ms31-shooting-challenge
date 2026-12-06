@@ -1,6 +1,9 @@
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
   id, createGame, stats, score, winners, turn, shoot, undo, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
 
+import {initCast,connectCast,sendCast} from './cast.mjs';
+let googleCastReady=false;
+initCast().then(ready=>{googleCastReady=ready;});
 const key = 'ms31-shooting-challenge-v1';
 const defaults = {
   profiles:[{id:'p1',name:'Spieler 1'},{id:'p2',name:'Spieler 2'}], selected:['p1','p2'],
@@ -48,6 +51,7 @@ function tvSnapshot(){
  return {heading:g?(modes[g.mode][0]+' · '+(active?g.players[active.index].name+' am Zug':'Partie beendet')+(data.series?' · Partie '+(data.series.rounds.length+(g.finishedAt?0:1))+'/'+(data.series.limit||'∞'):'')):'Warte auf Training',players:rows.map(p=>({name:p.name,hits:p.hits,shots:p.shots,rate:Math.round(p.rate*10)/10,wins:p.wins||0,misses:p.shots-p.hits,points:p.points??p.score??0})),roundPlayers:g?dataRows(g).map(p=>({name:p.name,hits:p.hits,shots:p.shots.length,remaining:Math.max(0,g.limit-p.shots.length),rate:p.rate,points:p.score,active:active?.index===g.players.findIndex(x=>x.id===p.id)})):[]};
 }
 async function tvPublish(){
+ if(googleCastReady)sendCast(tvSnapshot());
  if(!tvRoom)return;
  tvDirty=true;
  if(tvBusy)return;
@@ -78,7 +82,9 @@ tvButton.addEventListener('click',()=>{
  const open=document.createElement('button');open.textContent='Zweiten Bildschirm öffnen';open.onclick=()=>window.open(url.href,'ms31-tv');
  const cast=document.createElement('button');cast.textContent='Gerät auswählen';cast.onclick=async()=>{try{await new PresentationRequest(url.href).start();}catch{label.textContent='Keine kompatible Anzeige verbunden. TV-Link oder TV-Code verwenden.';}};cast.hidden=typeof PresentationRequest==='undefined';
  const stop=document.createElement('button');stop.textContent='Verbindung trennen';stop.onclick=()=>{tvRoom=null;try{sessionStorage.removeItem(key+':tv')}catch{}tvButton.textContent='▣ TV / Cast';panel.close();};
- panel.append(label,code,field,copy,open,cast,stop,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
+ const google=document.createElement('button');google.textContent='Google Cast / Chromecast';google.hidden=!googleCastReady;google.onclick=async()=>{try{await connectCast();sendCast(tvSnapshot());}catch{label.textContent='Google Cast nicht verbunden.';}};
+ const help=document.createElement('p');help.textContent='AirPlay: Kontrollzentrum → Bildschirmsynchronisierung. Android/Windows: systemeigene Cast- oder Wireless-Display-Funktion. Diese Verfahren spiegeln gegebenenfalls den Bildschirm.';
+ panel.append(label,google,cast,open,help,code,field,copy,stop,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
  tvPublish();
 });
 setInterval(()=>{if(tvRoom)tvPublish();},10000);
