@@ -140,7 +140,7 @@ function renderSetup() {
       <p class="muted small">${mode === 'memory' ? 'Merke dir je nach Stufe 2, 3 oder 5 Ziele am Stück.' : 'Leicht mit zwei Ecken, Normal mit vier, Schwer mit kurz sichtbarer Markierung.'}</p>` : ''}
     <label class="difficulty">Partien (0 = endlos) <input id="rounds" type="number" min="0" max="1000" value="${data.settings.rounds ?? 1}"></label>
     <div class="inline presets">${[1,3,5,10,0].map(n=>`<button data-action="rounds" data-value="${n}">${n || 'Endlos'}</button>`).join('')}</div>
-    <label class="difficulty">Spielerwechsel <select id="alternating"><option value="turn">Nach dem ganzen Zug</option><option value="shot" ${data.settings.alternating?'selected':''}>Nach jedem Schuss</option></select></label>
+    <label class="difficulty">Spielerwechsel <select id="alternating"><option value="turn">Nacheinander – ganzer Zug</option><option value="shot" ${data.settings.alternating?'selected':''}>Abwechselnd – jeder Schuss</option></select></label>
     <div class="audio"><label><input id="voice" type="checkbox" ${voice ? 'checked' : ''}> Englische Ansagen</label>
     <label><input id="sound" type="checkbox" ${sound ? 'checked' : ''}> Schuss-Sound</label></div>
     <button class="primary start" data-action="start" ${!data.selected.length ? 'disabled' : ''}>${data.game ? 'Neues Training starten' : 'Training starten'} <span aria-hidden="true">→</span></button>
@@ -209,7 +209,7 @@ function renderGame() {
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
   const lastHit = latestGenericHit(game);
-  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „Daneben“.';
+  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „Daneben“. · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
   if (game.mode === 'sides') instruction = 'Tippe auf „Links“, „Rechts“ oder „Daneben“.';
   if (game.mode === 'sniper') {
     const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
