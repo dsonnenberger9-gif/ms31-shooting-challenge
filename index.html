@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.mjs?v=2.1.4"></script>
+  <script type="module" src="./app.mjs?v=2.1.5"></script>
 </head>
 <body>
   <header class="masthead">
@@ -25,13 +25,26 @@
     </nav>
   </header>
   <section aria-label="Sprachsteuerung" style="padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px"><button id="mic" type="button" aria-pressed="false">🎙 Sprache starten</button><button id="local-speech" type="button" hidden>Deutsches Sprachpaket laden</button><label><input id="quick-numbers" type="checkbox"> Nur Zahlen</label><span id="mic-status" role="status">Sprachsteuerung wird geladen …</span>
+    <button id="speech-check-open" type="button">Mikrofon testen</button>
     <details class="speech-timing"><summary>Sprachreaktion messen</summary>
       <p>Zeigt die Ergebnisse seit dem letzten Start des Mikrofons. Wartezeiten werden erfasst, wenn der Browser das Sprachende meldet.</p>
       <output id="speech-samples">Noch keine Sprachbefehle erfasst.</output>
     </details>
   </section>
+  <dialog id="speech-check" aria-labelledby="speech-check-title">
+    <h2 id="speech-check-title">Mikrofontest</h2>
+    <p>Sprich die angezeigte Ansage einmal. Wenn sie ausbleibt, tippe auf „Keine Reaktion“.</p>
+    <p id="speech-check-prompt" role="status"></p>
+    <p id="speech-check-status" role="status"></p>
+    <output id="speech-check-report"></output>
+    <p class="inline">
+      <button id="speech-check-next" type="button">Erste Ansage testen</button>
+      <button id="speech-check-missing" type="button" hidden>Keine Reaktion</button>
+    </p>
+    <form method="dialog"><button>Schließen</button></form>
+  </dialog>
   <main id="app"></main>
-  <footer><span>MS31 SHOOTING CHALLENGE · V2.1.4</span><span id="status" role="status"></span></footer>
+  <footer><span>MS31 SHOOTING CHALLENGE · V2.1.5</span><span id="status" role="status"></span></footer>
   <template id="goal">
     <div class="goal-frame">
       <div class="goal">

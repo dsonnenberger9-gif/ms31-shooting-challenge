@@ -223,6 +223,7 @@ export function createSpeechInput({
   });
   return {
     get active() { return active; },
+    stop,
     clearRepeatGuard() { lastHitCommand = null; },
     async downloadLocal() {
       if (typeof Input?.install !== 'function') return;

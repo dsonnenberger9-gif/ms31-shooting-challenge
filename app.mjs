@@ -1,3 +1,4 @@
+import {nextSpeechPrompt, speechPromptCount, summarizeSpeechCheck} from './speech-check.mjs';
 import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
   id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
@@ -45,6 +46,36 @@ const micStatus = document.querySelector('#mic-status');
 const localSpeechButton = document.querySelector('#local-speech');
 const quickNumbersField = document.querySelector('#quick-numbers');
 const speechSamples = document.querySelector('#speech-samples');
+const speechCheck = document.querySelector('#speech-check');
+const speechCheckPrompt = document.querySelector('#speech-check-prompt');
+const speechCheckStatus = document.querySelector('#speech-check-status');
+const speechCheckReport = document.querySelector('#speech-check-report');
+const speechCheckNext = document.querySelector('#speech-check-next');
+const speechCheckMissing = document.querySelector('#speech-check-missing');
+let checkEntries = [], expectedCommand = null, heardCommand = null;
+
+function updateSpeechCheck() {
+  const result = summarizeSpeechCheck(checkEntries);
+  const details = result.timed
+    ? ' · ' + result.under500 + ' von ' + result.timed + ' messbaren Ansagen unter 500 ms · Median ' + result.median + ' ms · 90 % in höchstens ' + result.p90 + ' ms'
+    : ' · Safari hat bisher kein Sprachende vor der Buchung gemeldet';
+  speechCheckReport.textContent = checkEntries.length ? result.correct + ' richtig · ' + result.wrong + ' falsch · ' +
+    result.missing + ' ohne Reaktion · ' + result.instant + ' sofort' + details : '';
+  speechCheckNext.hidden = expectedCommand !== null || checkEntries.length === speechPromptCount;
+  speechCheckMissing.hidden = expectedCommand === null;
+  speechCheckNext.textContent = checkEntries.length ? 'Nächste Ansage' : 'Erste Ansage testen';
+}
+
+
+function recordSpeechCheck(correct, sample = {source:null,afterSpeech:null}) {
+  checkEntries.push({correct,...sample});
+  heardCommand = expectedCommand = null;
+  speechCheckPrompt.textContent = checkEntries.length === speechPromptCount
+    ? 'Test abgeschlossen.'
+    : correct === null ? 'Keine Reaktion erfasst.' : correct ? 'Richtig erkannt.' : 'Falsch erkannt.';
+  if (checkEntries.length === speechPromptCount) speech.stop('Mikrofon aus');
+  updateSpeechCheck();
+}
 let samples = [];
 quickNumbersField.checked = data.settings.quickNumbers === true;
 quickNumbersField.onchange = () => {
@@ -77,11 +108,23 @@ function voiceTone(hit) {
 }
 function voiceAction(cmd){const click=action=>{const b=document.querySelector('button[data-action="'+action+'"]:not(:disabled)');if(b){b.click();return true;}return false;};if(cmd===6)return screen==='setup'&&!data.game&&click('start');if(cmd===7)return screen==='game'&&click('setup');if(cmd===8)return screen==='setup'&&click('resume');if(screen!=='game'||!data.game)return false;const g=data.game,t=turn(g),p=g.players[t?.index??0],st=stats(p.shots,g.limit,g.mode);if(cmd===9){voiceSay(p.name+': '+st.hits+' Treffer aus '+p.shots.length+' Schüssen');return true;}if(cmd===10){voiceSay(t?Math.max(0,g.limit-p.shots.length)+' Pucks übrig':'Runde beendet');return true;}if(cmd===11)return click('next-series');if(cmd===12){if(!g.finishedAt){voiceSay('Bitte zuerst die Runde abschließen');return true;}if(confirm('Trainingsserie beenden?'))return click('end-series');return true;}if(cmd===13)return click('ready');if(cmd===14){const c=st.corners;const weak=c.indexOf(Math.min(...c));voiceSay('Trefferquote '+st.rate+' Prozent. '+zones.map((z,i)=>z+' '+c[i]).join(', ')+'. Trainingsvorschlag: '+zones[weak]+' gezielt üben.');return true;}return false;}
 const speech = createSpeechInput({
-  onStatus: message => { micStatus.textContent = message; },
+  onStatus: message => {
+    micStatus.textContent = message;
+    if (speechCheck.open) speechCheckStatus.textContent = message;
+  },
   quickNumbers: () => quickNumbersField.checked,
   sideCommands: () => screen === 'game' && data.game?.mode === 'sides',
-  hitCommands: () => screen === 'game' && data.game?.mode === 'hits',
+  hitCommands: () => speechCheck.open || (screen === 'game' && data.game?.mode === 'hits'),
   onSample: sample => {
+    if (speechCheck.open) {
+      if (heardCommand !== null && expectedCommand !== null) {
+        const correct = heardCommand === expectedCommand;
+        queueMicrotask(() => {
+          if (speechCheck.open && expectedCommand !== null) recordSpeechCheck(correct,sample);
+        });
+      }
+      return;
+    }
     samples.push(sample);
     if (samples.length > 30) samples.shift();
     showSpeechSamples();
@@ -94,7 +137,13 @@ const speech = createSpeechInput({
     if (active) { samples = []; showSpeechSamples(); }
   },
   onCommand: command => {
-    if (document.querySelector('dialog[open]') || window.speechSynthesis?.speaking) return false;
+    if (window.speechSynthesis?.speaking) return false;
+    if (speechCheck.open) {
+      if (expectedCommand === null || heardCommand !== null || (command !== 17 && command !== 18)) return false;
+      heardCommand = command;
+      return true;
+    }
+    if (document.querySelector('dialog[open]')) return false;
     if (command >= 6 && command < 15) return voiceAction(command);
     if (screen !== 'game' || !data.game) return false;
     const active = turn(data.game);
@@ -105,6 +154,31 @@ const speech = createSpeechInput({
     if ((command < 5 || command >= 17) && !data.settings.sound && (!quickNumbersField.checked || command >= 17)) voiceTone(zone !== 4);
     return true;
   }
+});
+document.querySelector('#speech-check-open').onclick = () => {
+  if (screen === 'game') { screen = 'setup'; render(); }
+  if (speech.active) speech.stop('Mikrofon aus');
+  checkEntries = [];
+  expectedCommand = heardCommand = null;
+  speechCheckPrompt.textContent = '20 Ansagen · jeweils 10 × Treffer und Daneben';
+  speechCheckStatus.textContent = '';
+  updateSpeechCheck();
+  speechCheck.showModal();
+};
+speechCheckNext.onclick = () => {
+  expectedCommand = nextSpeechPrompt(checkEntries);
+  speech.clearRepeatGuard();
+  if (!speech.active) speech.toggle();
+  speechCheckPrompt.textContent = (checkEntries.length + 1) + ' / ' + speechPromptCount + ' · Sag „' +
+    (expectedCommand === 17 ? 'Treffer' : 'Daneben') + '“';
+  updateSpeechCheck();
+};
+speechCheckMissing.onclick = () => {
+  if (expectedCommand !== null) recordSpeechCheck(null);
+};
+speechCheck.addEventListener('close', () => {
+  expectedCommand = heardCommand = null;
+  speech.stop('Mikrofon aus');
 });
 localSpeechButton.onclick = () => speech.downloadLocal();
 mic.onclick = () => {
