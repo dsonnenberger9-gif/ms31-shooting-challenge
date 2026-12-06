@@ -1,8 +1,8 @@
 export function shotCommand(transcript) {
   const words = transcript.toLocaleLowerCase('de-DE')
     .replace(/[^a-zäöüß\s]/g,' ').replace(/\s+/g,' ').trim();
-  if (/^(treffer|ja|ja treffer|treffer ja)$/.test(words)) return 7;
-  if (/^(daneben|nein|nein daneben|daneben nein)$/.test(words)) return 4;
+  if (/^treffer$/.test(words)) return 7;
+  if (/^daneben$/.test(words)) return 4;
   return null;
 }
 
@@ -58,12 +58,12 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
         const result = results[index];
         const zone = shotCommand(result[0].transcript);
         if (zone === null) {
-          if (result.isFinal) onStatus('Sag Treffer, ja, daneben oder nein.');
+          if (result.isFinal) onStatus('Sag Treffer oder Daneben.');
           continue;
         }
         failures = 0;
         const time = now();
-        if (lastShot?.zone === zone && time - lastShot.time < 750) {
+        if (lastShot?.zone === zone && time - lastShot.time < 250) {
           handled.add(index);
           onStatus(zone === 7 ? 'Treffer bereits gebucht' : 'Daneben bereits gebucht');
         } else if (onShot(zone)) {
