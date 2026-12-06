@@ -250,6 +250,7 @@ function persistResult() {
   if(data.series){
     data.series.rounds=data.series.rounds.filter(r=>r.id!==game.id);
     if(game.finishedAt)data.series.rounds.push(JSON.parse(JSON.stringify(game)));
+    else data.series.ended=false;
   }
   save();
 }
@@ -299,7 +300,7 @@ const actions = {
     if (!data.game.finishedAt && !confirm('Laufende Runde verwerfen?')) return;
     data.game = null; data.series=null; clearEffect(); save();
   },
-  new() { data.game = null; clearEffect(); screen = 'setup'; save(); },
+  new() { data.series=null; data.game = null; clearEffect(); screen = 'setup'; save(); },
   ready() {
     const active = turn(data.game);
     data.game.players[active.index].revealed.push(active.chunk);
@@ -354,7 +355,7 @@ app.addEventListener('change', event => {
   if (field.id === 'limit') {
     setLimit(field.value);
     field.value = data.settings.limit;
-    app.querySelectorAll('[data-value]').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.value) === data.settings.limit));
+    app.querySelectorAll('[data-action="limit"]').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.value) === data.settings.limit));
   }
   if(field.id==='rounds')data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(field.value)||0)));
   if(field.id==='alternating')data.settings.alternating=field.value==='shot';
