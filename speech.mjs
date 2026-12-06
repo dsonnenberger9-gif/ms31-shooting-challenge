@@ -12,6 +12,8 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
   let recognition, restart, recovery;
   let failures = 0;
   let lastShot;
+  let localReady=false;
+  if(Recognition?.available) { try { Promise.resolve(Recognition.available({langs:['de-DE'],processLocally:true})).then(v=>{localReady=v==='available';}).catch(()=>{}); } catch {} }
   const now = () => env.performance?.now() ?? performance.now();
 
   function stop(message = 'Mikrofon aus') {
@@ -30,16 +32,20 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     const session = new Recognition();
     recognition = session;
     session.lang = 'de-DE';
+    if(localReady && 'processLocally' in session) session.processLocally=true;
     session.continuous = true;
     session.interimResults = true;
     session.maxAlternatives = 1;
     const current = () => active && recognition === session;
     const handled = new Set();
     let noSpeech = false;
+    let speechEndedAt=null;
+    session.onspeechstart=()=>{speechEndedAt=null;};
+    session.onspeechend=()=>{speechEndedAt=now();};
     session.onaudiostart = () => {
       if (!current()) return;
       clearTimeout(recovery);
-      onStatus('Mikrofon bereit');
+      onStatus(session.processLocally?'Mikrofon bereit · lokal':'Mikrofon bereit');
     };
     session.onaudioend = () => {
       if (!current()) return;
@@ -63,18 +69,19 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
         }
         failures = 0;
         const time = now();
-        if (lastShot?.zone === zone && time - lastShot.time < 250) {
+        if (lastShot?.session !== session && lastShot?.zone === zone && time - lastShot.time < 250) {
           handled.add(index);
           onStatus(zone === 7 ? 'Treffer bereits gebucht' : 'Daneben bereits gebucht');
         } else if (onShot(zone)) {
           handled.add(index);
-          lastShot = {zone,time};
-          onStatus(zone === 7 ? '✓ Treffer gebucht' : '✕ Daneben gebucht');
+          lastShot = {zone,time,session};
+          onStatus((zone === 7 ? '✓ Treffer gebucht' : '✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(time-speechEndedAt))+' ms nach Sprachende'));
         }
       }
     };
     session.onerror = ({error}) => {
       if (!current()) return;
+      if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;return;}
       if (error === 'no-speech') noSpeech = true;
       else if (error === 'network' && ++failures < 3) onStatus('Mikrofon verbindet sich erneut …');
       else if (error !== 'aborted') stop(
