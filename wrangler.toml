@@ -1,5 +1,7 @@
 name = "ms31-tv"
 main = "tv-worker.mjs"
+workers_dev = true
+preview_urls = false
 compatibility_date = "2026-01-01"
 [vars]
 APP_ORIGIN = "https://dsonnenberger9-gif.github.io"
