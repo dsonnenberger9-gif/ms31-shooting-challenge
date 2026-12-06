@@ -220,7 +220,7 @@ function renderGame() {
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
   const lastHit = latestGenericHit(game);
-  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „Daneben“. · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
+  if (game.mode === 'hits') instruction = 'Vier Treffer oder Pucklimit. Sag „Treffer“ oder „Daneben“. · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
   if (game.mode === 'sides') instruction = 'Tippe auf „Links“, „Rechts“ oder „Daneben“.';
   if (game.mode === 'sniper') {
     const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
