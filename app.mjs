@@ -1,11 +1,11 @@
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
-  id, createGame, stats, score, winners, turn, shoot, undo} from './game.mjs';
+  id, createGame, stats, score, winners, turn, shoot, undo, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
 
 const key = 'ms31-shooting-challenge-v1';
 const defaults = {
   profiles:[{id:'p1',name:'Spieler 1'},{id:'p2',name:'Spieler 2'}], selected:['p1','p2'],
   settings:{mode:'classic',limit:8,difficulty:'normal',voice:false,sound:false},
-  game:null, history:[]
+  game:null, history:[], series:null
 };
 const app = document.querySelector('#app');
 const nav = document.querySelector('#nav');
@@ -108,6 +108,9 @@ function renderSetup() {
     ${usesDifficulty(mode) ? `<label class="difficulty">Schwierigkeit <select id="difficulty">
       ${Object.entries(difficultyLabels).map(([value,label]) => `<option value="${value}" ${value === difficulty ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <p class="muted small">${mode === 'memory' ? 'Merke dir je nach Stufe 2, 3 oder 5 Ziele am Stück.' : 'Leicht mit zwei Ecken, Normal mit vier, Schwer mit kurz sichtbarer Markierung.'}</p>` : ''}
+    <label class="difficulty">Partien (0 = endlos) <input id="rounds" type="number" min="0" max="1000" value="${data.settings.rounds ?? 1}"></label>
+    <div class="inline presets">${[1,3,5,10,0].map(n=>`<button data-action="rounds" data-value="${n}">${n || 'Endlos'}</button>`).join('')}</div>
+    <label class="difficulty">Spielerwechsel <select id="alternating"><option value="turn">Nach dem ganzen Zug</option><option value="shot" ${data.settings.alternating?'selected':''}>Nach jedem Schuss</option></select></label>
     <div class="audio"><label><input id="voice" type="checkbox" ${voice ? 'checked' : ''}> Englische Ansagen</label>
     <label><input id="sound" type="checkbox" ${sound ? 'checked' : ''}> Schuss-Sound</label></div>
     <button class="primary start" data-action="start" ${!data.selected.length ? 'disabled' : ''}>${data.game ? 'Neues Training starten' : 'Training starten'} <span aria-hidden="true">→</span></button>
@@ -120,6 +123,17 @@ function previousBest(player, game) {
   const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === 'record');
   const results = comparable.flatMap(round => round.players.filter(p => p.id === player.id).map(p => stats(p.shots,round.limit).hits));
   return results.length ? Math.max(...results) : null;
+}
+function seriesPanel() {
+  const series=data.series;
+  if(!series)return '';
+  const totals=seriesTotals(series,data.game);
+  const completed=series.rounds.length;
+  const final=series.ended || (series.limit && completed>=series.limit);
+  const leaders=totals.filter(p=>p.shots && p.rate===totals[0].rate);
+  return `<section class="panel"><h2>${final?'Serienergebnis':'Serienwertung'} · ${completed}/${series.limit||'∞'} Partien</h2>
+  ${final && leaders.length?'<p class="gold">BEST SHOOTER: '+leaders.map(p=>escape(p.name)).join(' / ')+'</p>':''}
+  ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Siege','Pkt.','Sniper'],totals.map(p=>[escape(p.name),p.shots,p.hits,p.misses,p.rate.toFixed(1)+'%',p.wins,p.points,p.snipers]))}</section>`;
 }
 function renderGame() {
   const game = data.game;
@@ -151,7 +165,7 @@ function renderGame() {
     <div id="goal-slot"></div>
     <div class="game-actions"><button data-action="undo" ${rows.some(p => p.shots.length) ? '' : 'disabled'}>↶ Korrigieren</button>
     ${!current && leaders.length > 1 ? '<button class="primary" data-action="playoff">Stechen starten</button>' : ''}
-    ${!current ? '<button data-action="new">Neue Runde</button>' : '<button data-action="setup">Training pausieren</button>'}</div></section>
+    ${!current ? (data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit) ? '<button class="primary" data-action="next-series">Nächste Partie →</button><button data-action="end-series">Serie beenden</button>' : '<button data-action="new">Neues Training</button>') : '<button data-action="setup">Training pausieren</button>'}</div></section>
     <section class="panel scoreboard"><h2>Live-Tabelle</h2><div class="metrics">
       <div><strong>${current?.playoff ? 1 : current ? game.limit - shots.length : 0}</strong><span>Pucks übrig</span></div>
       <div><strong>${player.hits}</strong><span>Treffer</span></div><div><strong>${player.rate}%</strong><span>Quote</span></div></div>
@@ -160,7 +174,7 @@ function renderGame() {
     ${game.mode === 'record' ? '<p>' + (best === null ? 'Erste Runde für deinen Rekord.' : 'Persönlicher Rekord: ' + best + ' Treffer' + (!current && player.hits > best ? ' · Neuer Rekord!' : '')) + '</p>' : ''}
     <div class="puck-strip" aria-label="Schussfolge">${Array.from({length:game.limit},(_,j) => `<span title="Puck ${j+1}: ${shots[j] ? (shots[j].correct ? 'Punkt' : 'Ohne Punkt') : 'Offen'}" class="${shots[j] ? (shots[j].correct ? 'good' : 'bad') : ''}"></span>`).join('')}</div>
     ${!current ? rows.map(entry => entry.awards.length ? `<p class="gold"><strong>${escape(entry.name)}</strong> · ${entry.awards.join(' · ')}</p>` : '').join('') : ''}
-    </section></div>`;
+    </section></div>${seriesPanel()}`;
   app.querySelector('#goal-slot').append(goal);
   const buttons = goal.querySelectorAll('button');
   buttons.forEach((button,z) => {
@@ -233,6 +247,10 @@ function persistResult() {
     game.finishedAt ??= new Date().toISOString();
     data.history.push(JSON.parse(JSON.stringify(game)));
   } else game.finishedAt = null;
+  if(data.series){
+    data.series.rounds=data.series.rounds.filter(r=>r.id!==game.id);
+    if(game.finishedAt)data.series.rounds.push(JSON.parse(JSON.stringify(game)));
+  }
   save();
 }
 function clearEffect() {
@@ -258,18 +276,28 @@ const actions = {
     data.selected = data.selected.filter(value => value !== edit);
     edit = ''; message = ''; save();
   },
+  rounds({value}) {data.settings.rounds=Number(value);save();},
+  'next-series'() {
+    if(!data.game.finishedAt)return;
+    const next=nextSeriesGame(data.series);
+    if(next){data.game=next;clearEffect();lastShot=-1;save();announce();}
+  },
+  'end-series'() {data.series.ended=true;save();},
   start() {
     if (!data.selected.length) return;
     if (data.game && !data.game.finishedAt && !confirm('Laufende Runde beenden und neues Training starten?')) return;
     const input = document.querySelector('#limit');
     setLimit(input.value);
     const players = data.profiles.filter(p => data.selected.includes(p.id));
-    data.game = createGame(data.settings,players);
+    data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(document.querySelector('#rounds').value)||0)));
+    data.settings.alternating=document.querySelector('#alternating').value==='shot';
+    data.series=createSeries(data.settings,players);
+    data.game=nextSeriesGame(data.series);
     screen = 'game'; clearEffect(); save(); announce();
   },
   discard() {
     if (!data.game.finishedAt && !confirm('Laufende Runde verwerfen?')) return;
-    data.game = null; clearEffect(); save();
+    data.game = null; data.series=null; clearEffect(); save();
   },
   new() { data.game = null; clearEffect(); screen = 'setup'; save(); },
   ready() {
@@ -328,6 +356,8 @@ app.addEventListener('change', event => {
     field.value = data.settings.limit;
     app.querySelectorAll('[data-value]').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.value) === data.settings.limit));
   }
+  if(field.id==='rounds')data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(field.value)||0)));
+  if(field.id==='alternating')data.settings.alternating=field.value==='shot';
   if (field.id === 'difficulty') data.settings.difficulty = field.value;
   if (field.id === 'voice' || field.id === 'sound') data.settings[field.id] = field.checked;
   save();
