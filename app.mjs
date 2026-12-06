@@ -161,7 +161,7 @@ function renderSetup() {
   </section></div>`;
 }
 function dataRows(game) {
-  return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:score(game,player.shots)}));
+  return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:game.mode==='classic'?stats(player.shots,game.limit).unique:score(game,player.shots)}));
 }
 function previousBest(player, game) {
   const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === 'record');
@@ -174,7 +174,7 @@ function seriesPanel() {
   const totals=seriesTotals(series,data.game);
   const completed=series.rounds.length;
   const final=series.ended || (series.limit && completed>=series.limit);
-  const leaders=totals.filter(p=>p.shots && p.rate===totals[0].rate);
+  const leaders=totals.filter(p=>p.shots && (series.settings.mode==='classic'?p.wins===totals[0].wins&&p.fields===totals[0].fields&&p.shots===totals[0].shots:p.rate===totals[0].rate));
   return `<section class="panel"><h2>${final?'Serienergebnis':'Serienwertung'} · ${completed}/${series.limit||'∞'} Partien</h2>
   ${final && leaders.length?'<p class="gold">BEST SHOOTER: '+leaders.map(p=>escape(p.name)).join(' / ')+'</p>':''}
   ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Siege','Pkt.','Sniper'],totals.map(p=>[escape(p.name),p.shots,p.hits,p.misses,p.rate.toFixed(1)+'%',p.wins,p.points,p.snipers]))}</section>`;
@@ -190,7 +190,7 @@ function renderGame() {
   const target = current && !current.playoff && game.mode === 'target' ? game.sequence[shots.length] : -1;
   const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
   const best = game.mode === 'record' ? previousBest(player,game) : null;
-  let instruction = 'Getroffene Platte oder Daneben antippen.';
+  let instruction = game.mode==='classic'?'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.':'Getroffene Platte oder Daneben antippen.';
   if (game.mode === 'sniper') {
     const times = rows.slice(0,index).map(entry => entry.fourAt).filter(Boolean);
     instruction = times.length
