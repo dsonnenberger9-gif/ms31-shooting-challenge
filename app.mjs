@@ -65,16 +65,20 @@ function startMic(){
  const cancelPending=()=>{clearTimeout(pendingTimer);pending=null;};
  rec.onspeechstart=()=>{speechEnded=false;speechEndAt=0;cancelPending();};
  rec.onspeechend=()=>{speechEnded=true;speechEndAt=performance.now();if(pending)queuePending();};
- function queuePending(){clearTimeout(pendingTimer);if(!pending||!speechEnded)return;pendingTimer=setTimeout(()=>{if(pending&&recognition===rec&&listening){const p=pending;cancelPending();accept(p.i,p.cmd,p.raw);}},120);}
- function accept(i,cmd,raw){if(committed.has(i)||recognition!==rec||!listening||document.querySelector('dialog[open]')||window.speechSynthesis?.speaking)return; if(cmd>=6){if(voiceAction(cmd)){committed.add(i);micStatus.textContent='Erfasst: '+raw;}return;}if(screen!=='game'||!data.game)return;const b=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(!b)return;committed.add(i);b.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw+(speechEndAt?' · '+Math.round(performance.now()-speechEndAt)+' ms':'');}
+ function queuePending(){clearTimeout(pendingTimer);if(!pending||!speechEnded)return;pendingTimer=setTimeout(()=>{if(pending&&recognition===rec&&listening){const p=pending;cancelPending();accept(p.i,p.cmd,p.raw);}},60);}
+ function accept(i,cmd,raw){if(committed.has(i)||recognition!==rec||!listening||document.querySelector('dialog[open]')||window.speechSynthesis?.speaking)return; if(cmd>=6){if(voiceAction(cmd)){committed.add(i);micStatus.textContent='Erfasst: '+raw;}return;}if(screen!=='game'||!data.game)return;const b=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(!b)return;committed.add(i);b.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw+(speechEndAt?' · '+Math.round(performance.now()-speechEndAt)+' ms nach Sprachende':' · Direktbuchung');}
 rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudiostart=()=>{micStatus.textContent='Mikrofon aktiv – bitte sprechen';};
  rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(committed.has(i))continue;const result=e.results[i];const raw=result[0].transcript;const primary=voiceCommand(raw);let cmd=primary;
  if(result.isFinal&&cmd===null){const alternatives=Array.from(result).slice(1).map(a=>voiceCommand(a.transcript)).filter(v=>v!==null);if(alternatives.length&&alternatives.every(v=>v===alternatives[0]))cmd=alternatives[0];}
  if(result.isFinal){cancelPending();failures=0;if(cmd!==null)accept(i,cmd,raw);else micStatus.textContent='Nicht erkannt: '+raw;continue;}
- if(cmd!==null&&cmd>=0&&cmd<=4){pending={i,cmd,raw};queuePending();}else cancelPending();
+ if(cmd!==null&&cmd>=0&&cmd<=4){
+ const short=/^(eins|zwei|drei|vier|null|[0-4])$/i.test(raw.trim().replace(/[.!?]$/,''));
+ if(short){cancelPending();accept(i,cmd,raw);continue;}
+ pending={i,cmd,raw};queuePending();
+ }else cancelPending();
  }};
  rec.onerror=e=>{if(recognition!==rec)return;if(e.error==='network'&&++failures<3){micStatus.textContent='Verbindung wird erneut versucht';return;}if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
- rec.onend=()=>{cancelPending();if(recognition===rec&&listening)restart=setTimeout(startMic,failures?1000:80);};
+ rec.onend=()=>{cancelPending();if(recognition===rec&&listening)restart=setTimeout(startMic,failures?1000:40);};
  try{rec.start()}catch{stopMic('Spracherkennung konnte nicht starten');}
 }
 mic.onclick=()=>{if(listening){stopMic();return;}if(!SpeechInput){micStatus.textContent='Spracherkennung in diesem Browser nicht verfügbar';return;}listening=true;failures=0;try{const A=window.AudioContext||window.webkitAudioContext;if(A){voiceAudio??=new A();voiceAudio.resume().catch(()=>{});}}catch{}keepAwake();mic.textContent='🎙 Sprache an';mic.setAttribute('aria-pressed','true');micStatus.textContent='Bereit: eins, zwei, drei, vier, null oder Trefferposition';startMic();};
