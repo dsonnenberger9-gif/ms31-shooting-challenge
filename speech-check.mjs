@@ -24,8 +24,8 @@ export function speechCheckReport(entries) {
     format:1,
     prompts:speechPromptCount,
     summary:summarizeSpeechCheck(entries),
-    trials:entries.map(({expected, heard, correct, source, afterSpeech, app}) => ({
-      expected, heard, correct, source, afterSpeechMs:afterSpeech, appMs:app ?? null
+    trials:entries.map(({expected, heard, correct, source, afterSpeech, app, evidence}) => ({
+      expected, heard, correct, source, afterSpeechMs:afterSpeech, appMs:app ?? null, evidence:evidence ?? null
     }))
   };
 }

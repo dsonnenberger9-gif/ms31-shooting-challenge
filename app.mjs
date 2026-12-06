@@ -52,11 +52,13 @@ const speechCheckStatus = document.querySelector('#speech-check-status');
 const speechCheckReportField = document.querySelector('#speech-check-report');
 const speechCheckNext = document.querySelector('#speech-check-next');
 const speechCheckMissing = document.querySelector('#speech-check-missing');
+const speechCheckHitWord = document.querySelector('#speech-check-hit-word');
 const exportSpeechCheck = document.querySelector('#speech-check-export');
 const resetSpeechCheck = document.querySelector('#speech-check-reset');
 const speechCheckKey = key + ':speech-check';
 const spokenLabel = command => command === 17 ? 'Treffer' : command === 18 ? 'Daneben' : null;
-let checkEntries = [], expectedCommand = null, heardCommand = null;
+let checkEntries = [], expectedCommand = null, heardCommand = null, evidence = {};
+const expectedLabel = () => expectedCommand === 17 ? speechCheckHitWord.value : spokenLabel(expectedCommand);
 
 function updateSpeechCheck() {
   const result = summarizeSpeechCheck(checkEntries);
@@ -68,13 +70,14 @@ function updateSpeechCheck() {
   speechCheckNext.hidden = expectedCommand !== null || checkEntries.length === speechPromptCount;
   speechCheckMissing.hidden = expectedCommand === null;
   speechCheckNext.textContent = checkEntries.length ? 'Nächste Ansage' : 'Erste Ansage testen';
+  speechCheckHitWord.disabled = checkEntries.length > 0 || expectedCommand !== null;
   exportSpeechCheck.hidden = !checkEntries.length;
   resetSpeechCheck.hidden = !checkEntries.length || expectedCommand !== null;
 }
 
 
 function recordSpeechCheck(correct, sample = {source:null,afterSpeech:null}) {
-  checkEntries.push({expected:spokenLabel(expectedCommand),heard:spokenLabel(heardCommand),correct,...sample});
+  checkEntries.push({expected:expectedLabel(),heard:sample.word ?? spokenLabel(heardCommand),correct,evidence,...sample});
   try { localStorage.setItem(speechCheckKey,JSON.stringify(checkEntries)); } catch {}
   heardCommand = expectedCommand = null;
   speechCheckPrompt.textContent = checkEntries.length === speechPromptCount
@@ -122,10 +125,13 @@ const speech = createSpeechInput({
   quickNumbers: () => quickNumbersField.checked,
   sideCommands: () => screen === 'game' && data.game?.mode === 'sides',
   hitCommands: () => speechCheck.open || (screen === 'game' && data.game?.mode === 'hits'),
+  onEvidence: event => {
+    if (speechCheck.open && expectedCommand !== null) evidence[event] = (evidence[event] ?? 0) + 1;
+  },
   onSample: sample => {
     if (speechCheck.open) {
       if (heardCommand !== null && expectedCommand !== null) {
-        const correct = heardCommand === expectedCommand;
+        const correct = heardCommand === expectedCommand && sample.word === expectedLabel();
         queueMicrotask(() => {
           if (speechCheck.open && expectedCommand !== null) recordSpeechCheck(correct,sample);
         });
@@ -168,21 +174,23 @@ document.querySelector('#speech-check-open').onclick = () => {
   try {
     const saved = JSON.parse(localStorage.getItem(speechCheckKey));
     if (Array.isArray(saved)) checkEntries = saved.slice(0,speechPromptCount);
+    speechCheckHitWord.value = checkEntries.find(entry => entry.expected === 'Tor') ? 'Tor' : 'Treffer';
   } catch {}
   expectedCommand = heardCommand = null;
   speechCheckPrompt.textContent = checkEntries.length === speechPromptCount
     ? 'Letzter Mikrofontest abgeschlossen.'
-    : '20 Ansagen · jeweils 10 × Treffer und Daneben';
+    : '20 Ansagen · Trefferwort und Daneben im Wechsel';
   speechCheckStatus.textContent = '';
   updateSpeechCheck();
   speechCheck.showModal();
 };
 speechCheckNext.onclick = () => {
   expectedCommand = nextSpeechPrompt(checkEntries);
+  evidence = {};
   speech.clearRepeatGuard();
   if (!speech.active) speech.toggle();
   speechCheckPrompt.textContent = (checkEntries.length + 1) + ' / ' + speechPromptCount + ' · Sag „' +
-    (expectedCommand === 17 ? 'Treffer' : 'Daneben') + '“';
+    expectedLabel() + '“';
   updateSpeechCheck();
 };
 speechCheckMissing.onclick = () => {
@@ -193,7 +201,7 @@ resetSpeechCheck.onclick = () => {
   checkEntries = [];
   expectedCommand = heardCommand = null;
   try { localStorage.removeItem(speechCheckKey); } catch {}
-  speechCheckPrompt.textContent = '20 Ansagen · jeweils 10 × Treffer und Daneben';
+  speechCheckPrompt.textContent = '20 Ansagen · Trefferwort und Daneben im Wechsel';
   updateSpeechCheck();
 };
 exportSpeechCheck.onclick = () => {
@@ -436,7 +444,7 @@ function renderGame() {
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
   const lastHit = latestGenericHit(game);
-  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „daneben“. „Nein“ zählt ebenfalls als Fehlschuss.';
+  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „Tor“. „Daneben“ und „nein“ zählen als Fehlschuss.';
   if (game.mode === 'sides') instruction = 'Sag „links“ oder „rechts“. Fehlschüsse kannst du am Tor antippen.';
   if (game.mode === 'sniper') {
     const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);

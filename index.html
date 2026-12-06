@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.mjs?v=2.1.6"></script>
+  <script type="module" src="./app.mjs?v=2.1.7"></script>
 </head>
 <body>
   <header class="masthead">
@@ -34,6 +34,7 @@
   <dialog id="speech-check" aria-labelledby="speech-check-title">
     <h2 id="speech-check-title">Mikrofontest</h2>
     <p>Sprich die angezeigte Ansage einmal. Wenn sie ausbleibt, tippe auf „Keine Reaktion“.</p>
+    <label class="difficulty">Trefferwort <select id="speech-check-hit-word"><option>Treffer</option><option>Tor</option></select></label>
     <p id="speech-check-prompt" role="status"></p>
     <p id="speech-check-status" role="status"></p>
     <output id="speech-check-report"></output>
@@ -48,7 +49,7 @@
     <form method="dialog"><button>Schließen</button></form>
   </dialog>
   <main id="app"></main>
-  <footer><span>MS31 SHOOTING CHALLENGE · V2.1.6</span><span id="status" role="status"></span></footer>
+  <footer><span>MS31 SHOOTING CHALLENGE · V2.1.7</span><span id="status" role="status"></span></footer>
   <template id="goal">
     <div class="goal-frame">
       <div class="goal">

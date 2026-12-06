@@ -26,7 +26,7 @@ const localOptions = {langs:[language],processLocally:true};
 
 export function createSpeechInput({
   onStatus, onToggle, onCommand, onLocalDownload = () => {}, onSample = () => {},
-  quickNumbers = () => false, sideCommands = () => false, hitCommands = () => false
+  onEvidence = () => {}, quickNumbers = () => false, sideCommands = () => false, hitCommands = () => false
 }, env = globalThis) {
   const Input = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
@@ -88,7 +88,7 @@ export function createSpeechInput({
       const now = performance.now();
       const afterSpeech = endedAt === null ? null : Math.max(0, Math.round(now - endedAt));
       const elapsed = afterSpeech === null ? '' : ' · ' + afterSpeech + ' ms nach Sprachende';
-      onSample({source, afterSpeech, app:Math.round(now - before)});
+      onSample({source, afterSpeech, app:Math.round(now - before), word:raw});
       onStatus('Erfasst: ' + raw + ' · ' + source + elapsed + ' · App ' + Math.round(now - before) + ' ms');
       return true;
     }
@@ -139,7 +139,7 @@ export function createSpeechInput({
       clearPending();
       endedAt = null;
       bookedInUtterance = false;
-      if (current() && hitCommands()) onStatus('Höre …');
+      if (current() && hitCommands()) { onEvidence('speechStart'); onStatus('Höre …'); }
     };
     rec.onspeechend = () => {
       endedAt = performance.now();
@@ -156,7 +156,8 @@ export function createSpeechInput({
         if (hitCommands()) {
           clearPending();
           const source = result.isFinal ? 'Endergebnis' : 'Sofort';
-          const command = /^(?:treffer|getroffen|ja treffer)$/.test(text) ? 17
+          onEvidence('result');
+          const command = /^(?:treffer|tor|getroffen|ja treffer)$/.test(text) ? 17
             : /^(?:nein|daneben|nein daneben|fehlschuss|kein treffer)$/.test(text) ? 18 : null;
           if (command !== null) {
             failures = 0;
@@ -166,11 +167,11 @@ export function createSpeechInput({
               bookedInUtterance = true;
               acceptedThrough = index;
               onStatus('Schon gebucht: ' + (command === 17 ? 'Treffer' : 'Daneben'));
-            } else if (book(command,command === 17 ? 'Treffer' : 'Daneben',source)) {
+            } else if (book(command,text === 'tor' ? 'Tor' : command === 17 ? 'Treffer' : 'Daneben',source)) {
               acceptedThrough = index;
               lastHitCommand = {command,at:now};
             }
-          } else if (result.isFinal) onStatus('Sag Treffer oder daneben.');
+          } else if (result.isFinal) { onEvidence('unmatchedFinal'); onStatus('Sag Treffer, Tor oder daneben.'); }
           continue;
         }
         if (sideCommands()) {
