@@ -36,8 +36,9 @@ let shotTimer;
 
 const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
 let tvRoom=null,tvBusy=false,tvDirty=false;
+try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
 const tvButton=document.createElement('button');
-tvButton.textContent='TV verbinden';
+tvButton.textContent=tvRoom?'TV · Wiederverbinden':'TV verbinden';
 nav.parentNode.append(tvButton);
 function tvSnapshot(){
  const g=data.game;
@@ -63,9 +64,9 @@ async function tvPublish(){
  finally{tvBusy=false;}
 }
 tvButton.addEventListener('click',()=>{
- if(tvRoom){if(confirm('TV-Verbindung beenden?')){tvRoom=null;tvButton.textContent='TV verbinden';}return;}
+ if(tvRoom){if(confirm('TV-Verbindung beenden?')){tvRoom=null;try{sessionStorage.removeItem(key+':tv')}catch{}tvButton.textContent='TV verbinden';}return;}
  const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
- tvRoom={id:token(),token:token()};
+ tvRoom={id:token(),token:token()};try{sessionStorage.setItem(key+':tv',JSON.stringify(tvRoom))}catch{}
  const url=new URL('./tv.html',location.href);url.hash=new URLSearchParams({server:tvServer,room:tvRoom.id}).toString();
  const panel=document.createElement('dialog');
  const label=document.createElement('p');label.textContent='TV-Link im Browser des Fernsehers öffnen. Nur mit Personen teilen, die den Spielstand sehen dürfen.';
@@ -77,6 +78,7 @@ tvButton.addEventListener('click',()=>{
 });
 setInterval(()=>{if(tvRoom)tvPublish();},10000);
 window.addEventListener('online',tvPublish);
+if(tvRoom)queueMicrotask(tvPublish);
 function save() {
   tvPublish();
   try {
@@ -252,14 +254,15 @@ function renderStatistics() {
   for (const game of comparable) {
     for (const player of dataRows(game)) {
       const record = ranking.get(player.id);
-      if (!record || player.score > record.score) ranking.set(player.id,{name:totals.get(player.id).name,score:player.score,date:game.finishedAt});
+      const rankScore=score(game,player.shots);
+      if (!record || rankScore > record.rankScore) ranking.set(player.id,{name:totals.get(player.id).name,score:player.score,rankScore,pucks:player.shots.length,date:game.finishedAt});
     }
   }
   const formatDate = date => new Date(date).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'});
-  const rank = [...ranking.values()].sort((a,b) => b.score - a.score || a.date.localeCompare(b.date));
+  const rank = [...ranking.values()].sort((a,b) => b.rankScore - a.rankScore || a.date.localeCompare(b.date));
   app.innerHTML = `<h1>Statistik</h1><div class="statistics"><section class="panel"><h2>Bestenliste</h2>
   <p>${modes[settings.mode][0]}${formatDifficulty(settings)} · ${settings.limit} Pucks</p>
-  ${rank.length ? table(['Rang','Spieler','Rekord','Datum'],rank.map((entry,i) => [rank.findIndex(item => item.score === rank[i].score)+1,escape(entry.name),entry.score,formatDate(entry.date)])) : '<p class="muted">Für diese Einstellungen gibt es noch keine Ergebnisse.</p>'}
+  ${rank.length ? table(['Rang','Spieler','Rekord','Datum'],rank.map((entry,i) => [rank.findIndex(item => item.rankScore === rank[i].rankScore)+1,escape(entry.name),settings.mode==='classic'?entry.score+' Felder / '+entry.pucks+' Pucks':entry.score,formatDate(entry.date)])) : '<p class="muted">Für diese Einstellungen gibt es noch keine Ergebnisse.</p>'}
   </section><section class="panel"><h2>Gesamtbilanz</h2>
   ${totals.size ? table(['Spieler','Treffer / Pucks','Quote','Serie','Siege'],[...totals.values()].map(t => [escape(t.name),t.hits+' / '+t.shots,Math.round(100*t.hits/t.shots)+'%',t.best,t.wins])) : '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
   ${[...totals.values()].map(t => `<details><summary>${escape(t.name)} · Eckentreffer und Auszeichnungen</summary><p>${t.corners.map((n,i) => zones[i] + ' ' + n).join(' · ')}</p><p class="gold">${Object.entries(t.awards).map(([name,n]) => name + ' × ' + n).join(' · ')}</p></details>`).join('')}
@@ -271,7 +274,7 @@ function renderStatistics() {
 let autoNextTimer;
 function render(action, details = {}) {
   clearTimeout(autoNextTimer);
-  if(screen==='game' && data.game?.finishedAt && data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit)){
+  if(screen==='game' && data.game?.finishedAt && winners(data.game).length===1 && data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit)){
     const completedId=data.game.id;
     autoNextTimer=setTimeout(()=>{
       if(screen==='game' && data.game?.id===completedId && data.game.finishedAt && !data.series.ended){
@@ -333,7 +336,7 @@ const actions = {
   },
   rounds({value}) {data.settings.rounds=Number(value);save();},
   'next-series'() {
-    if(!data.game.finishedAt)return;
+    if(!data.game.finishedAt || !data.series)return;
     const next=nextSeriesGame(data.series);
     if(next){data.game=next;clearEffect();lastShot=-1;save();announce();}
   },
@@ -345,7 +348,7 @@ const actions = {
     setLimit(input.value);
     const players = data.profiles.filter(p => data.selected.includes(p.id));
     data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(document.querySelector('#rounds').value)||0)));
-    data.settings.alternating=document.querySelector('#alternating').value==='shot';
+    data.settings.alternating=data.settings.mode!=='classic' && document.querySelector('#alternating').value==='shot';
     data.series=createSeries(data.settings,players);
     data.game=nextSeriesGame(data.series);
     screen = 'game'; clearEffect(); save(); announce();
@@ -365,7 +368,7 @@ const actions = {
     if (!active || active.reveal) return;
     const zone = Number(shot);
     const awards = shoot(data.game,zone);
-    lastShot = zone;
+    lastShot = turn(data.game)?.index===active.index ? zone : -1;
     lastCorrect = zone < 4;
     clearTimeout(shotTimer);
     shotTimer = setTimeout(() => {
