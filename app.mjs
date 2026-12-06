@@ -22,6 +22,8 @@ try {
 } catch {
   storageError = true;
 }
+const activeModes=['classic','target','speed'];
+if(!activeModes.includes(data.settings.mode))data.settings.mode='classic';
 let screen = data.game ? 'game' : 'setup';
 try {
   if (sessionStorage.getItem(key + ':view') === 'setup') screen = 'setup';
@@ -51,6 +53,8 @@ function voiceCommand(raw){
 }
 
 const SpeechInput=window.SpeechRecognition||window.webkitSpeechRecognition;
+let localSpeech=false;
+if(SpeechInput?.available)Promise.resolve(SpeechInput.available({langs:['de-DE'],processLocally:true})).then(v=>{localSpeech=v==='available';}).catch(()=>{});
 const mic=document.querySelector('#mic');mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');
 const micStatus=document.querySelector('#mic-status');micStatus.textContent=SpeechInput?'Mikrofon aus – zum Aktivieren antippen.':'Spracherkennung nicht verfügbar. Bitte Safari oder Chrome versuchen.';
 let listening=false,recognition=null,restart=null,wake=null,lastVoice=-1,lastVoiceAt=0,voiceAudio=null,failures=0;
@@ -61,13 +65,13 @@ function voiceAction(cmd){const click=action=>{const b=document.querySelector('b
 function stopMic(message=''){listening=false;clearTimeout(restart);if(wake){wake.release().catch(()=>{});wake=null;}mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
 function startMic(){
  if(!listening)return;
- const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;const committed=new Set();let pending=null;let pendingTimer=null;let speechEnded=false;let speechEndAt=0;
+ const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';if(localSpeech&&'processLocally' in rec)rec.processLocally=true;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=2;const committed=new Set();let pending=null;let pendingTimer=null;let speechEnded=false;let speechEndAt=0;
  const cancelPending=()=>{clearTimeout(pendingTimer);pending=null;};
  rec.onspeechstart=()=>{speechEnded=false;speechEndAt=0;cancelPending();};
  rec.onspeechend=()=>{speechEnded=true;speechEndAt=performance.now();if(pending)queuePending();};
  function queuePending(){clearTimeout(pendingTimer);if(!pending||!speechEnded)return;pendingTimer=setTimeout(()=>{if(pending&&recognition===rec&&listening){const p=pending;cancelPending();accept(p.i,p.cmd,p.raw);}},60);}
  function accept(i,cmd,raw){if(committed.has(i)||recognition!==rec||!listening||document.querySelector('dialog[open]')||window.speechSynthesis?.speaking)return; if(cmd>=6){if(voiceAction(cmd)){committed.add(i);micStatus.textContent='Erfasst: '+raw;}return;}if(screen!=='game'||!data.game)return;const b=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(!b)return;committed.add(i);b.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw+(speechEndAt?' · '+Math.round(performance.now()-speechEndAt)+' ms nach Sprachende':' · Direktbuchung');}
-rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudiostart=()=>{micStatus.textContent='Mikrofon aktiv – bitte sprechen';};
+rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudiostart=()=>{micStatus.textContent=localSpeech?'Mikrofon aktiv · lokale Erkennung':'Mikrofon aktiv · Browser-Erkennung';};
  rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(committed.has(i))continue;const result=e.results[i];const raw=result[0].transcript;const primary=voiceCommand(raw);let cmd=primary;
  if(result.isFinal&&cmd===null){const alternatives=Array.from(result).slice(1).map(a=>voiceCommand(a.transcript)).filter(v=>v!==null);if(alternatives.length&&alternatives.every(v=>v===alternatives[0]))cmd=alternatives[0];}
  if(result.isFinal){cancelPending();failures=0;if(cmd!==null)accept(i,cmd,raw);else micStatus.textContent='Nicht erkannt: '+raw;continue;}
@@ -77,7 +81,7 @@ rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudio
  pending={i,cmd,raw};queuePending();
  }else cancelPending();
  }};
- rec.onerror=e=>{if(recognition!==rec)return;if(e.error==='network'&&++failures<3){micStatus.textContent='Verbindung wird erneut versucht';return;}if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
+ rec.onerror=e=>{if(recognition!==rec)return;if(localSpeech&&['language-not-supported','network','service-not-allowed'].includes(e.error)){localSpeech=false;return;}if(e.error==='network'&&++failures<3){micStatus.textContent='Verbindung wird erneut versucht';return;}if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
  rec.onend=()=>{cancelPending();if(recognition===rec&&listening)restart=setTimeout(startMic,failures?1000:40);};
  try{rec.start()}catch{stopMic('Spracherkennung konnte nicht starten');}
 }
@@ -139,8 +143,9 @@ tvButton.addEventListener('click',()=>{
 setInterval(()=>{if(tvRoom)tvPublish();},10000);
 window.addEventListener('online',tvPublish);
 if(tvRoom)queueMicrotask(tvPublish);
+let tvSaveTimer;
 function save() {
-  tvPublish();
+  clearTimeout(tvSaveTimer);tvSaveTimer=setTimeout(tvPublish,80);
   try {
     localStorage.setItem(key, JSON.stringify(data));
     storageError = false;
@@ -184,7 +189,7 @@ function announce(awards = []) {
   const game = data.game;
   const active = game && turn(game);
   const target = active && !active.playoff && ['target','reaction'].includes(game.mode) && game.sequence[active.shots.length];
-  speak(awards, Number.isInteger(target) ? english[target] : '');
+  speak(listening?[]:awards, Number.isInteger(target) ? english[target] : '');
 }
 function table(headers, rows) {
   return `<div class="table-wrap"><table><thead><tr>${headers.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead>
@@ -206,7 +211,7 @@ function renderSetup() {
   ${data.game ? `<div class="resume"><button data-action="resume">${data.game.finishedAt ? 'Ergebnis ansehen' : 'Training fortsetzen'}</button>
     ${data.game.finishedAt ? '' : '<button data-action="discard">Runde verwerfen</button>'}</div>` : ''}
   <div class="setup-grid"><section class="panel"><h2>Spielmodus</h2><div class="modes">
-  ${Object.entries(modes).map(([code,[name,description]]) => `<button data-action="mode" data-mode="${code}" aria-pressed="${code === mode}">
+  ${Object.entries(modes).filter(([code])=>activeModes.includes(code)).map(([code,[name,description]]) => `<button data-action="mode" data-mode="${code}" aria-pressed="${code === mode}">
     <strong>${name}</strong><span>${description}</span></button>`).join('')}</div></section>
   <section class="panel settings"><h2>Spieler</h2>${profileEditor()}
     ${mode==='rapid'?`<label>Zeitlimit <select id="duration">${[30,60,120].map(n=>`<option value="${n}" ${n===(data.settings.duration||60)?'selected':''}>${n} Sekunden</option>`).join('')}</select></label>`:''}<h2>Pucks pro Spieler</h2><div class="inline presets">${[5,8,10,12,20].map(n => `<button data-action="limit" data-value="${n}" aria-pressed="${limit === n}">${n}</button>`).join('')}
@@ -292,7 +297,7 @@ function renderGame() {
     button.setAttribute('aria-label', zones[z] + (z === target ? ', Ziel' : '') + ', ' + player.corners[z] + ' Treffer');
     button.classList.toggle('marked', z === target);
     button.classList.toggle('brief', game.difficulty === 'hard' && z === target);
-    button.innerHTML = `<span>${player.corners[z]}</span>`;
+    button.innerHTML = `<span>${player.corners[z]}</span><small style="position:absolute;bottom:4px;right:5px;font-size:12px;opacity:.75">${z+1}</small>`;
   });
 }
 function renderStatistics() {
@@ -433,6 +438,9 @@ const actions = {
     if (!active || active.reveal) return;
     if(data.game.mode==='rapid'&&!active.playoff&&Date.now()-data.game.players[active.index].startedAt>=data.game.duration*1000){data.game.players[active.index].timedOut=true;persistResult();return;}
     const zone = Number(shot);
+    if(!Number.isInteger(zone)||zone<0||zone>4)return;
+    goal.querySelectorAll('.last-hit,.last-miss').forEach(b=>b.classList.remove('last-hit','last-miss'));
+    goal.querySelector('[data-shot="'+zone+'"]')?.classList.add(zone<4?'last-hit':'last-miss');
     const awards = shoot(data.game,zone);
     lastShot = turn(data.game)?.index===active.index ? zone : -1;
     lastCorrect = zone < 4;
@@ -446,12 +454,12 @@ const actions = {
     if (awards.length) {
       clearEffect();
       goal.querySelector('.award').textContent = awards.join(' · ');
-      if (awards.includes('YOU ARE A SNIPER!')) goal.classList.add('celebrate');
+      if (awards.includes('YOU ARE A SNIPER!')&&!listening) goal.classList.add('celebrate');
       navigator.vibrate?.(60);
       effects = setTimeout(clearEffect,2100);
     }
     announce(awards);
-    if(listening&&data.game.finishedAt)voiceSay(dataRows(data.game).map(p=>p.name+': '+p.hits+' Treffer, '+p.rate+' Prozent').join('. '));
+    
   },
   undo() { clearEffect(); lastShot = -1; undo(data.game); persistResult(); announce(); },
   playoff() {
