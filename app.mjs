@@ -253,6 +253,7 @@ function renderGame() {
     button.hidden = game.mode==='hits' ? z===5||z===6||z===7 : !validZone(game,z);
     button.disabled = button.hidden || !current || !!current.reveal;
     button.classList.toggle('last-hit', z === lastShot && lastCorrect);
+    button.classList.toggle('hit-held',game.mode==='hits'&&z<4&&z<(player.hits===0?0:((player.hits-1)%4)+1));
     button.classList.toggle('last-miss', z === lastShot && !lastCorrect);
     if (z >= 5) {
       const count = z === 7 ? player.hits : player.sides[z - 5];
@@ -261,7 +262,7 @@ function renderGame() {
       return;
     }
     if (z === 4) return;
-    if(game.mode==='hits'){button.textContent='✓';button.setAttribute('aria-label','Treffer erfassen – symbolischer Zielkreis');return;}
+    if(game.mode==='hits'){if(button.textContent!=='✓')button.textContent='✓';button.setAttribute('aria-label','Treffer erfassen – symbolischer Zielkreis');return;}
     button.setAttribute('aria-label', zones[z] + (z === target ? ', Ziel' : '') + ', ' + player.corners[z] + ' Treffer');
     button.classList.toggle('marked', z === target);
     button.classList.toggle('brief', game.difficulty === 'hard' && z === target);
@@ -424,16 +425,17 @@ const actions = {
     if (!validZone(data.game,zone)) return;
     if (source !== 'voice') speech.clearRepeatGuard();
     goal.querySelectorAll('.last-hit,.last-miss').forEach(b=>b.classList.remove('last-hit','last-miss'));
-    const visualZone=zone===7?(source!=='voice'&&requested<4?requested:stats(active.shots,data.game.limit,data.game.mode).hits%4):zone;
+    const visualZone=zone===7?stats(active.shots,data.game.limit,data.game.mode).hits%4:zone;
     goal.querySelector('[data-shot="'+visualZone+'"]')?.classList.add(zone!==4?'last-hit':'last-miss');
     const awards = shoot(data.game,zone);
     lastShot = visualZone;
+    if(zone===4){const miss=goal.querySelector('[data-shot="4"]');miss.classList.remove('miss-flash');void miss.offsetWidth;miss.classList.add('miss-flash');}
     lastCorrect = zone !== 4;
     clearTimeout(shotTimer);
     shotTimer = setTimeout(() => {
       lastShot = -1;
       goal.querySelectorAll('.last-hit,.last-miss').forEach(button => button.classList.remove('last-hit','last-miss'));
-    },380);
+    },650);
     playTone(zone !== 4,source==='voice');
     persistResult(true);
     if (awards.length) {
