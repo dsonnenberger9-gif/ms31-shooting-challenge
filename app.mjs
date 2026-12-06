@@ -37,6 +37,31 @@ let shotTimer;
 const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
 let tvRoom=null,tvBusy=false,tvDirty=false;
 try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
+function voiceCommand(raw){
+ const t=raw.toLowerCase().replace(/[^a-zäöüß ]/g,' ').replace(/\s+/g,' ').trim();
+ if(/^(daneben|nein|fehlschuss|kein treffer|vorbei)$/.test(t))return 4;
+ if(/^(zurück|korrektur|rückgängig)$/.test(t))return 5;
+ const m=t.match(/^(?:treffer )?(oben links|links oben|oben rechts|rechts oben|unten links|links unten|unten rechts|rechts unten)$/);
+ if(!m)return null;
+ return (m[1].includes('unten')?2:0)+(m[1].includes('rechts')?1:0);
+}
+
+const SpeechInput=window.SpeechRecognition||window.webkitSpeechRecognition;
+const mic=document.createElement('button');mic.textContent='🎙 Sprache aus';mic.setAttribute('aria-pressed','false');nav.parentNode.append(mic);
+const micStatus=document.createElement('span');micStatus.setAttribute('role','status');nav.parentNode.append(micStatus);
+let listening=false,recognition=null,restart=null;
+function stopMic(message=''){listening=false;clearTimeout(restart);mic.textContent='🎙 Sprache aus';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
+function startMic(){
+ if(!listening)return;
+ const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=false;
+ rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;const raw=e.results[i][0].transcript;const cmd=voiceCommand(raw);if(screen!=='game'||!data.game||document.querySelector('dialog[open]'))continue;if(window.speechSynthesis?.speaking)continue;if(cmd===null){micStatus.textContent='Nicht erkannt: '+raw;continue;}const button=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(button){button.click();micStatus.textContent='Erfasst: '+raw;}else micStatus.textContent='Derzeit kein Schuss möglich';break;}};
+ rec.onerror=e=>{if(recognition!==rec)return;if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
+ rec.onend=()=>{if(recognition===rec&&listening)restart=setTimeout(startMic,350);};
+ try{rec.start()}catch{stopMic('Spracherkennung konnte nicht starten');}
+}
+mic.onclick=()=>{if(listening){stopMic();return;}if(!SpeechInput){micStatus.textContent='Spracherkennung in diesem Browser nicht verfügbar';return;}listening=true;mic.textContent='🎙 Sprache an';mic.setAttribute('aria-pressed','true');micStatus.textContent='Bereit: Treffer oben rechts oder daneben';startMic();};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&listening)stopMic('Spracherkennung pausiert');});
+
 const tvButton=document.createElement('button');
 tvButton.textContent=tvRoom?'▣ TV / Cast · Wiederverbinden':'▣ TV / Cast';
 tvButton.setAttribute('aria-label','TV und zweiten Bildschirm verbinden');
