@@ -1,4 +1,3 @@
-import {nextSpeechPrompt, speechPromptCount, summarizeSpeechCheck, speechCheckReport} from './speech-check.mjs';
 import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
   id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
@@ -6,7 +5,7 @@ import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatD
 const key = 'ms31-shooting-challenge-v1';
 const defaults = {
   profiles:[{id:'p1',name:'Spieler 1'},{id:'p2',name:'Spieler 2'}], selected:['p1','p2'],
-  settings:{mode:'classic',limit:8,difficulty:'normal',voice:false,sound:false},
+  settings:{mode:'hits',limit:8,difficulty:'normal',voice:false,sound:false},
   game:null, history:[], series:null
 };
 const app = document.querySelector('#app');
@@ -43,196 +42,21 @@ let tvRoom=null,tvBusy=false,tvDirty=false;
 try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
 const mic = document.querySelector('#mic');
 const micStatus = document.querySelector('#mic-status');
-const localSpeechButton = document.querySelector('#local-speech');
-const quickNumbersField = document.querySelector('#quick-numbers');
-const speechSamples = document.querySelector('#speech-samples');
-const speechCheck = document.querySelector('#speech-check');
-const speechCheckPrompt = document.querySelector('#speech-check-prompt');
-const speechCheckStatus = document.querySelector('#speech-check-status');
-const speechCheckReportField = document.querySelector('#speech-check-report');
-const speechCheckNext = document.querySelector('#speech-check-next');
-const speechCheckMissing = document.querySelector('#speech-check-missing');
-const speechCheckHitWord = document.querySelector('#speech-check-hit-word');
-const exportSpeechCheck = document.querySelector('#speech-check-export');
-const resetSpeechCheck = document.querySelector('#speech-check-reset');
-const speechCheckKey = key + ':speech-check';
-const spokenLabel = command => command === 17 ? 'Treffer' : command === 18 ? 'Daneben' : null;
-let checkEntries = [], expectedCommand = null, heardCommand = null, evidence = {};
-const expectedLabel = () => expectedCommand === 17 ? speechCheckHitWord.value : spokenLabel(expectedCommand);
-
-function updateSpeechCheck() {
-  const result = summarizeSpeechCheck(checkEntries);
-  const details = result.timed
-    ? ' · ' + result.under500 + ' von ' + result.timed + ' messbaren Ansagen unter 500 ms · Median ' + result.median + ' ms · 90 % in höchstens ' + result.p90 + ' ms'
-    : ' · Safari hat bisher kein Sprachende vor der Buchung gemeldet';
-  speechCheckReportField.textContent = checkEntries.length ? result.correct + ' richtig · ' + result.wrong + ' falsch · ' +
-    result.missing + ' ohne Reaktion · ' + result.instant + ' sofort' + details : '';
-  speechCheckNext.hidden = expectedCommand !== null || checkEntries.length === speechPromptCount;
-  speechCheckMissing.hidden = expectedCommand === null;
-  speechCheckNext.textContent = checkEntries.length ? 'Nächste Ansage' : 'Erste Ansage testen';
-  speechCheckHitWord.disabled = checkEntries.length > 0 || expectedCommand !== null;
-  exportSpeechCheck.hidden = !checkEntries.length;
-  resetSpeechCheck.hidden = !checkEntries.length || expectedCommand !== null;
-}
-
-
-function recordSpeechCheck(correct, sample = {source:null,afterSpeech:null}) {
-  checkEntries.push({expected:expectedLabel(),heard:sample.word ?? spokenLabel(heardCommand),correct,evidence,...sample});
-  try { localStorage.setItem(speechCheckKey,JSON.stringify(checkEntries)); } catch {}
-  heardCommand = expectedCommand = null;
-  speechCheckPrompt.textContent = checkEntries.length === speechPromptCount
-    ? 'Test abgeschlossen.'
-    : correct === null ? 'Keine Reaktion erfasst.' : correct ? 'Richtig erkannt.' : 'Falsch erkannt.';
-  if (checkEntries.length === speechPromptCount) speech.stop('Mikrofon aus');
-  updateSpeechCheck();
-}
-let samples = [];
-quickNumbersField.checked = data.settings.quickNumbers === true;
-quickNumbersField.onchange = () => {
-  data.settings.quickNumbers = quickNumbersField.checked;
-  save();
-};
-function showSpeechSamples() {
-  const delayed = samples.filter(sample => sample.afterSpeech !== null);
-  const average = key => Math.round(delayed.reduce((total,sample) => total + sample[key],0) / delayed.length);
-  speechSamples.textContent = samples.length
-    ? samples.length + ' letzte Befehle · ' + samples.filter(sample => sample.source === 'Sofort').length + ' sofort gebucht' +
-      (delayed.length ? ' · Ø ' + average('afterSpeech') + ' ms nach Sprachende (' + delayed.length + ' messbar), davon Ø ' + average('app') + ' ms in der App' : ' · kein Sprachende vor der Buchung gemeldet')
-    : 'Noch keine Sprachbefehle erfasst.';
-}
-let voiceAudio;
-function voiceSay(text) {
-  if (!window.speechSynthesis) return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'de-DE';
-  speechSynthesis.speak(utterance);
-}
-function voiceTone(hit) {
-  if (!voiceAudio) return;
-  const tone = voiceAudio.createOscillator(), gain = voiceAudio.createGain();
-  tone.frequency.value = hit ? 880 : 220;
-  gain.gain.value = .08;
-  tone.connect(gain).connect(voiceAudio.destination);
-  tone.start();
-  tone.stop(voiceAudio.currentTime + .09);
-}
-function voiceAction(cmd){const click=action=>{const b=document.querySelector('button[data-action="'+action+'"]:not(:disabled)');if(b){b.click();return true;}return false;};if(cmd===6)return screen==='setup'&&!data.game&&click('start');if(cmd===7)return screen==='game'&&click('setup');if(cmd===8)return screen==='setup'&&click('resume');if(screen!=='game'||!data.game)return false;const g=data.game,t=turn(g),p=g.players[t?.index??0],st=stats(p.shots,g.limit,g.mode);if(cmd===9){voiceSay(p.name+': '+st.hits+' Treffer aus '+p.shots.length+' Schüssen');return true;}if(cmd===10){voiceSay(t?Math.max(0,g.limit-p.shots.length)+' Pucks übrig':'Runde beendet');return true;}if(cmd===11)return click('next-series');if(cmd===12){if(!g.finishedAt){voiceSay('Bitte zuerst die Runde abschließen');return true;}if(confirm('Trainingsserie beenden?'))return click('end-series');return true;}if(cmd===13)return click('ready');if(cmd===14){const c=st.corners;const weak=c.indexOf(Math.min(...c));voiceSay('Trefferquote '+st.rate+' Prozent. '+zones.map((z,i)=>z+' '+c[i]).join(', ')+'. Trainingsvorschlag: '+zones[weak]+' gezielt üben.');return true;}return false;}
+const voiceControls = document.querySelector('#voice-controls');
 const speech = createSpeechInput({
-  onStatus: message => {
-    micStatus.textContent = message;
-    if (speechCheck.open) speechCheckStatus.textContent = message;
-  },
-  quickNumbers: () => quickNumbersField.checked,
-  sideCommands: () => screen === 'game' && data.game?.mode === 'sides',
-  hitCommands: () => speechCheck.open || (screen === 'game' && data.game?.mode === 'hits'),
-  onEvidence: event => {
-    if (speechCheck.open && expectedCommand !== null) evidence[event] = (evidence[event] ?? 0) + 1;
-  },
-  onSample: sample => {
-    if (speechCheck.open) {
-      if (heardCommand !== null && expectedCommand !== null) {
-        const correct = heardCommand === expectedCommand && sample.word === expectedLabel();
-        queueMicrotask(() => {
-          if (speechCheck.open && expectedCommand !== null) recordSpeechCheck(correct,sample);
-        });
-      }
-      return;
-    }
-    samples.push(sample);
-    if (samples.length > 30) samples.shift();
-    showSpeechSamples();
-  },
-  onLocalDownload: available => { localSpeechButton.hidden = !available; },
+  onStatus: message => { micStatus.textContent = message; },
   onToggle: active => {
-    mic.textContent = active ? '🎙 Sprache an' : '🎙 Sprache starten';
-    mic.setAttribute('aria-pressed', String(active));
-    quickNumbersField.disabled = active;
-    if (active) { samples = []; showSpeechSamples(); }
+    mic.textContent = active ? 'Mikrofon aus' : 'Mikrofon starten';
+    mic.setAttribute('aria-pressed',String(active));
   },
-  onCommand: command => {
-    if (window.speechSynthesis?.speaking) return false;
-    if (speechCheck.open) {
-      if (expectedCommand === null || heardCommand !== null || (command !== 17 && command !== 18)) return false;
-      heardCommand = command;
-      return true;
-    }
+  onShot: zone => {
+    if (screen !== 'game' || data.game?.mode !== 'hits' || !turn(data.game)) return false;
     if (document.querySelector('dialog[open]')) return false;
-    if (command >= 6 && command < 15) return voiceAction(command);
-    if (screen !== 'game' || !data.game) return false;
-    const active = turn(data.game);
-    if (!active || active.reveal) return false;
-    if (command === 5 && !data.game.players.some(player => player.shots.length)) return false;
-    const zone = command === 18 ? 4 : command >= 15 ? command - 10 : command;
-    dispatch(command === 5 ? 'undo' : 'shot', {shot:String(zone), source:'voice'});
-    if ((command < 5 || command >= 17) && !data.settings.sound && (!quickNumbersField.checked || command >= 17)) voiceTone(zone !== 4);
+    dispatch('shot',{shot:String(zone),source:'voice'});
     return true;
   }
 });
-document.querySelector('#speech-check-open').onclick = () => {
-  if (screen === 'game') { screen = 'setup'; render(); }
-  if (speech.active) speech.stop('Mikrofon aus');
-  try {
-    const saved = JSON.parse(localStorage.getItem(speechCheckKey));
-    if (Array.isArray(saved)) checkEntries = saved.slice(0,speechPromptCount);
-    speechCheckHitWord.value = checkEntries.find(entry => entry.expected === 'Tor') ? 'Tor' : 'Treffer';
-  } catch {}
-  expectedCommand = heardCommand = null;
-  speechCheckPrompt.textContent = checkEntries.length === speechPromptCount
-    ? 'Letzter Mikrofontest abgeschlossen.'
-    : '20 Ansagen · Trefferwort und Daneben im Wechsel';
-  speechCheckStatus.textContent = '';
-  updateSpeechCheck();
-  speechCheck.showModal();
-};
-speechCheckNext.onclick = () => {
-  expectedCommand = nextSpeechPrompt(checkEntries);
-  evidence = {};
-  speech.clearRepeatGuard();
-  if (!speech.active) speech.toggle();
-  speechCheckPrompt.textContent = (checkEntries.length + 1) + ' / ' + speechPromptCount + ' · Sag „' +
-    expectedLabel() + '“';
-  updateSpeechCheck();
-};
-speechCheckMissing.onclick = () => {
-  if (expectedCommand !== null) recordSpeechCheck(null);
-};
-resetSpeechCheck.onclick = () => {
-  speech.stop('Mikrofon aus');
-  checkEntries = [];
-  expectedCommand = heardCommand = null;
-  try { localStorage.removeItem(speechCheckKey); } catch {}
-  speechCheckPrompt.textContent = '20 Ansagen · Trefferwort und Daneben im Wechsel';
-  updateSpeechCheck();
-};
-exportSpeechCheck.onclick = () => {
-  if (!checkEntries.length) return;
-  const report = speechCheckReport(checkEntries);
-  const objectUrl = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
-  const link = document.createElement('a');
-  link.href = objectUrl;
-  link.download = 'MS31-Mikrofontest.json';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(objectUrl),1000);
-};
-speechCheck.addEventListener('close', () => {
-  expectedCommand = heardCommand = null;
-  speech.stop('Mikrofon aus');
-});
-localSpeechButton.onclick = () => speech.downloadLocal();
-mic.onclick = () => {
-  if (!speech.active) {
-    try {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (Audio) {
-        voiceAudio ??= new Audio();
-        voiceAudio.resume().catch(() => {});
-      }
-    } catch {}
-  }
-  speech.toggle();
-};
+mic.onclick = () => speech.toggle();
 
 const tvButton=document.createElement('button');
 tvButton.textContent=tvRoom?'▣ TV / Cast · Wiederverbinden':'▣ TV / Cast';
@@ -444,8 +268,8 @@ function renderGame() {
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
   const lastHit = latestGenericHit(game);
-  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „Tor“. „Daneben“ und „nein“ zählen als Fehlschuss.';
-  if (game.mode === 'sides') instruction = 'Sag „links“ oder „rechts“. Fehlschüsse kannst du am Tor antippen.';
+  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „ja“, „daneben“ oder „nein“.';
+  if (game.mode === 'sides') instruction = 'Tippe auf „Links“, „Rechts“ oder „Daneben“.';
   if (game.mode === 'sniper') {
     const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
     instruction = times.length
@@ -553,6 +377,10 @@ function render(action, details = {}) {
       }
     },3000);
   }
+  const voiceGame = screen === 'game' && data.game?.mode === 'hits';
+  voiceControls.hidden = !voiceGame;
+  if (!voiceGame && speech.active) speech.stop();
+  mic.disabled = voiceGame && !turn(data.game) && !speech.active;
   menu.hidden = screen === 'setup';
   try {
     sessionStorage.setItem(key + ':view', screen);
@@ -743,7 +571,7 @@ setInterval(()=>{
  const p=g.players[t.index];p.startedAt??=Date.now();
  const elapsed=Math.max(0,Date.now()-p.startedAt),clock=document.querySelector('#training-clock');
  if(clock)clock.textContent=g.mode==='rapid'?'Noch '+Math.max(0,Math.ceil(g.duration-elapsed/1000))+' Sekunden':(elapsed/1000).toFixed(1)+' Sekunden';
- if(g.mode==='rapid'&&elapsed>=g.duration*1000){p.timedOut=true;persistResult();render();if(speech.active&&g.finishedAt)voiceSay(dataRows(g).map(p=>p.name+': '+p.hits+' Treffer').join('. '));}
+ if(g.mode==='rapid'&&elapsed>=g.duration*1000){p.timedOut=true;persistResult();render();}
 },100);
 showStatus();
 if ('serviceWorker' in navigator) {

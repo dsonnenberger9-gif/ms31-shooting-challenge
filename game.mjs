@@ -2,8 +2,8 @@ export const zones = ['Oben links', 'Oben rechts', 'Unten links', 'Unten rechts'
 export const english = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 export const arrows = ['↖', '↗', '↙', '↘'];
 export const modes = {
-  hits: ['Nur Treffer', 'Sag Treffer oder daneben. Die Seite kannst du später antippen.'],
-  sides: ['Links/Rechts', 'Sag links oder rechts. Oben und unten zählen gleich.'],
+  hits: ['Nur Treffer', 'Sag Treffer, ja, daneben oder nein.'],
+  sides: ['Links/Rechts', 'Tippe auf Links oder Rechts. Oben und unten zählen gleich.'],
   speed: ['Speed Challenge','Vier Ecken in möglichst kurzer Zeit bestätigen.'],
   rapid: ['Rapid Fire','Möglichst viele Treffer innerhalb der Zeit.'],
   reaction: ['Reaction Challenge','Zufällig angesagte Ecke treffen.'],
