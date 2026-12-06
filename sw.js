@@ -1,5 +1,5 @@
 const PREFIX = 'ms31-shooting-challenge:';
-const CACHE = PREFIX + '1.4.0';
+const CACHE = PREFIX + '1.5.0';
 const FILES = [
   './', './index.html', './style.css', './game.mjs', './app.mjs', './manifest.webmanifest',
   './tv.html', './tv-display.js', './icon-180.png', './icon-192.png', './icon-512.png'
