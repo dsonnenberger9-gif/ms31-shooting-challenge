@@ -2,7 +2,7 @@ export const zones = ['Oben links', 'Oben rechts', 'Unten links', 'Unten rechts'
 export const english = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 export const arrows = ['↖', '↗', '↙', '↘'];
 export const modes = {
-  hits: ['Nur Treffer', 'Sag Treffer oder Daneben.'],
+  hits: ['Nur Treffer', 'Vier Treffer mit möglichst wenigen Pucks. Sag Treffer oder Daneben.'],
   sides: ['Links/Rechts', 'Tippe auf Links oder Rechts. Oben und unten zählen gleich.'],
   speed: ['Speed Challenge','Vier Ecken in möglichst kurzer Zeit bestätigen.'],
   rapid: ['Rapid Fire','Möglichst viele Treffer innerhalb der Zeit.'],
@@ -67,10 +67,11 @@ export function score(game, shots) {
   if (game.mode === 'classic') return s.unique * (game.limit + 1) - shots.length;
   if (game.mode === 'sniper') return s.fourAt ? game.limit + 5 - s.fourAt : s.unique;
   if (game.mode === 'streak') return s.best;
+  if (game.mode === 'hits') return s.hits * (game.limit + 1) - shots.length;
   return s.points;
 }
 function turnComplete(game, player) {
-  return !!player.timedOut || (game.mode !== 'rapid' && player.shots.length >= game.limit) ||
+  return (game.mode==='hits' && stats(player.shots,game.limit).hits>=4) || !!player.timedOut || (game.mode !== 'rapid' && player.shots.length >= game.limit) ||
     (['classic','sniper','speed'].includes(game.mode) && stats(player.shots, game.limit).fourAt > 0);
 }
 export function winners(game) {
