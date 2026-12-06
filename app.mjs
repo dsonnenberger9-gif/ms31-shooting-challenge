@@ -54,7 +54,7 @@ const speech = createSpeechInput({
     return true;
   }
 });
-mic.onclick = () => speech.toggle();
+mic.onclick = () => {if(!speech.active){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audioContext??=new Audio();audioContext.resume().catch(()=>{});}}catch{}}speech.toggle();};
 
 let pendingSave;
 function saveSoon() {
@@ -87,9 +87,9 @@ function speak(text, next) {
     speechSynthesis.speak(utterance);
   }
 }
-function playTone(correct) {
+function playTone(correct, force=false) {
   const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!data.settings.sound || !Audio) return;
+  if ((!data.settings.sound && !force) || !Audio) return;
   try {
     audioContext ??= new Audio();
     const context = audioContext;
@@ -97,10 +97,10 @@ function playTone(correct) {
       const tone = context.createOscillator(), gain = context.createGain();
       tone.frequency.value = correct ? 660 : 220;
       gain.gain.setValueAtTime(.08, context.currentTime);
-      gain.gain.exponentialRampToValueAtTime(.001, context.currentTime + .13);
+      gain.gain.exponentialRampToValueAtTime(.001, context.currentTime + .07);
       tone.connect(gain).connect(context.destination);
       tone.start();
-      tone.stop(context.currentTime + .13);
+      tone.stop(context.currentTime + .07);
     }).catch(() => {});
   } catch {}
 }
@@ -434,7 +434,7 @@ const actions = {
       lastShot = -1;
       goal.querySelectorAll('.last-hit,.last-miss').forEach(button => button.classList.remove('last-hit','last-miss'));
     },380);
-    playTone(zone !== 4);
+    playTone(zone !== 4,source==='voice');
     persistResult(true);
     if (awards.length) {
       clearEffect();
