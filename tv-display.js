@@ -1,0 +1,6 @@
+(function(){
+ var q=new URLSearchParams(location.hash.slice(1)),endpoint=q.get('server'),room=q.get('room'),status=document.getElementById('status'),busy=false;
+ function draw(s){document.getElementById('heading').textContent=s.heading||'';var p=document.getElementById('players');p.textContent='';s.players.forEach(function(x){var a=document.createElement('article'),h=document.createElement('h2'),n=document.createElement('strong'),d=document.createElement('p');h.textContent=x.name;n.textContent=x.hits+' / '+x.shots;d.textContent=x.rate+' % · '+x.wins+' Siege';a.appendChild(h);a.appendChild(n);a.appendChild(d);p.appendChild(a);});}
+ function poll(){if(busy)return;busy=true;var xhr=new XMLHttpRequest();xhr.open('GET',endpoint+'/room/'+room);xhr.timeout=4000;xhr.onload=function(){busy=false;try{if(xhr.status!==200)throw Error();var r=JSON.parse(xhr.responseText);draw(r.state);status.textContent=Date.now()-r.updated>15000?'Verbindung unterbrochen · letzter Stand':'LIVE';}catch(e){status.textContent='Warte auf Verbindung';}};xhr.onerror=xhr.ontimeout=function(){busy=false;status.textContent='Verbindung unterbrochen';};xhr.send();}
+ if(!endpoint||!/^https:\/\//.test(endpoint)||!/^[a-f0-9]{32}$/.test(room||'')){status.textContent='Ungültiger Verbindungslink';return;}poll();setInterval(poll,1000);
+})();
