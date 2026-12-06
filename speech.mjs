@@ -26,7 +26,7 @@ const localOptions = {langs:[language],processLocally:true};
 
 export function createSpeechInput({
   onStatus, onToggle, onCommand, onLocalDownload = () => {}, onSample = () => {},
-  quickNumbers = () => false
+  quickNumbers = () => false, sideCommands = () => false
 }, env = globalThis) {
   const Input = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
@@ -123,6 +123,17 @@ export function createSpeechInput({
         const result = results[index];
         const raw = result[0].transcript;
         const text = normalize(raw);
+        if (sideCommands()) {
+          clearPending();
+          const side = /^(?:treffer )?(links|rechts)$/.exec(text);
+          if (side) {
+            failures = 0;
+            accept(index,side[1] === 'links' ? 15 : 16,raw,result.isFinal ? 'Endergebnis' : 'Sofort');
+          } else if (result.isFinal) {
+            onStatus('Sag links oder rechts.');
+          }
+          continue;
+        }
         if (numbersOnly) {
           failures = 0;
           acceptNumbers(index,text,result.isFinal);

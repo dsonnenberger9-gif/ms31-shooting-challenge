@@ -2,6 +2,7 @@ export const zones = ['Oben links', 'Oben rechts', 'Unten links', 'Unten rechts'
 export const english = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 export const arrows = ['↖', '↗', '↙', '↘'];
 export const modes = {
+  sides: ['Links/Rechts', 'Sag links oder rechts. Oben und unten zählen gleich.'],
   speed: ['Speed Challenge','Vier Ecken in möglichst kurzer Zeit bestätigen.'],
   rapid: ['Rapid Fire','Möglichst viele Treffer innerhalb der Zeit.'],
   reaction: ['Reaction Challenge','Zufällig angesagte Ecke treffen.'],
@@ -31,6 +32,7 @@ export function createGame(settings, players, random = Math.random) {
 }
 export function stats(shots, limit, mode) {
   const corners = [0,0,0,0];
+  const sides = [0,0];
   let misses = 0, points = 0, run = 0, best = 0, fourAt = 0, unique = 0, perfectSniper = false;
   shots.forEach(({zone, correct}, index) => {
     points += Number(correct);
@@ -39,7 +41,8 @@ export function stats(shots, limit, mode) {
       run = 0;
       return;
     }
-    if (++corners[zone] === 1) unique++;
+    if (zone >= 5) sides[zone - 5]++;
+    else if (++corners[zone] === 1) unique++;
     if (unique === 4 && !fourAt) {
       fourAt = index + 1;
       perfectSniper = misses === 0;
@@ -52,7 +55,7 @@ export function stats(shots, limit, mode) {
   if (perfectSniper) awards.push('PERFECT SNIPER!');
   if (best >= 4) awards.push('YOU ARE ON FIRE!');
   if (misses === 0 && (hits === limit || (mode === 'sniper' && fourAt))) awards.push('PERFECT ROUND!');
-  return {corners,hits,misses,points,unique,best,fourAt,rate:shots.length ? Math.round(100 * hits / shots.length) : 0,awards};
+  return {corners,sides,hits,misses,points,unique,best,fourAt,rate:shots.length ? Math.round(100 * hits / shots.length) : 0,awards};
 }
 export function score(game, shots) {
   const s = stats(shots, game.limit);
@@ -73,7 +76,7 @@ export function winners(game) {
   let leaders = scores.map((value, i) => value === Math.max(...scores) ? i : -1).filter(i => i !== -1);
   for (const round of game.tiebreak) {
     if (round.shots.length !== round.players.length) break;
-    const hits = round.players.filter((_, i) => round.shots[i] < 4);
+    const hits = round.players.filter((_, i) => round.shots[i] !== 4);
     if (hits.length) leaders = hits;
   }
   return leaders;
@@ -96,13 +99,14 @@ export function turn(game) {
 export function shoot(game, zone) {
   const active = turn(game);
   if (active && !active.playoff && game.mode==='rapid' && game.players[active.index].startedAt && Date.now()-game.players[active.index].startedAt>=game.duration*1000) return [];
-  if (!active || active.reveal || !Number.isInteger(zone) || zone < 0 || zone > 4) return [];
+  const allowed = game.mode === 'sides' ? [4,5,6] : [0,1,2,3,4];
+  if (!active || active.reveal || !allowed.includes(zone)) return [];
   if (active.playoff) {
     active.playoff.shots.push(zone);
     return [];
   }
   const old = stats(active.shots, game.limit, game.mode).awards;
-  const correct = zone < 4 && (!usesDifficulty(game.mode) || game.sequence[active.shots.length] === zone);
+  const correct = zone !== 4 && (!usesDifficulty(game.mode) || game.sequence[active.shots.length] === zone);
   active.shots.push({zone,correct,elapsed:Math.max(0,Date.now()-(game.players[active.index].startedAt||Date.now()))});
   (game.shotOrder ??= []).push(active.index);
   return stats(active.shots, game.limit, game.mode).awards.filter(award => !old.includes(award));
@@ -144,7 +148,7 @@ export function seriesTotals(series, current) {
       const shots=g.players[index].shots, st=stats(shots,g.limit,g.mode);
       total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=['classic','speed'].includes(g.mode)?st.unique:score(g,shots);total.time+=g.mode==='speed'&&st.fourAt?(shots[st.fourAt-1].elapsed||0):0;total.fields+=st.unique;total.snipers+=Number(!!st.fourAt);
       const w=winners(g);if(g.finishedAt && w.length===1 && w[0]===index)total.wins++;
-      for(const round of g.tiebreak){const j=round.players.indexOf(index);if(j>=0 && round.shots[j]!==undefined){total.shots++;if(round.shots[j]<4)total.hits++;else total.misses++;}}
+      for(const round of g.tiebreak){const j=round.players.indexOf(index);if(j>=0 && round.shots[j]!==undefined){total.shots++;if(round.shots[j]!==4)total.hits++;else total.misses++;}}
     }
     return {...total,rate:total.shots?100*total.hits/total.shots:0};
   }).sort((a,b)=>series.settings.mode==='classic'?(b.wins-a.wins||b.fields-a.fields||a.shots-b.shots):(b.wins-a.wins||b.points-a.points||(series.settings.mode==='speed'?a.time-b.time:0)||b.rate-a.rate));
