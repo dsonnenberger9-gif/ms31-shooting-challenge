@@ -34,7 +34,50 @@ let lastShot = -1;
 let lastCorrect = false;
 let shotTimer;
 
+const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
+let tvRoom=null,tvBusy=false,tvDirty=false;
+const tvButton=document.createElement('button');
+tvButton.textContent='TV verbinden';
+nav.parentNode.append(tvButton);
+function tvSnapshot(){
+ const g=data.game;
+ const active=g&&turn(g);
+ const rows=g?(data.series?seriesTotals(data.series,g):dataRows(g).map(p=>({...p,shots:p.shots.length,wins:0}))):[];
+ return {heading:g?(modes[g.mode][0]+' · '+(active?g.players[active.index].name+' am Zug':'Partie beendet')+(data.series?' · Partie '+(data.series.rounds.length+(g.finishedAt?0:1))+'/'+(data.series.limit||'∞'):'')):'Warte auf Training',players:rows.map(p=>({name:p.name,hits:p.hits,shots:p.shots,rate:Math.round(p.rate*10)/10,wins:p.wins||0}))};
+}
+async function tvPublish(){
+ if(!tvRoom)return;
+ tvDirty=true;
+ if(tvBusy)return;
+ tvBusy=true;
+ try{
+ while(tvDirty&&tvRoom){
+ tvDirty=false;
+ const room=tvRoom;
+ const response=await fetch(tvServer+'/room/'+room.id,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.token},body:JSON.stringify(tvSnapshot()),signal:AbortSignal.timeout(5000)});
+ if(!response.ok)throw Error('TV '+response.status);
+ if(tvRoom===room)tvButton.textContent='TV · verbunden';
+ }
+ }catch{if(tvRoom)tvButton.textContent='TV · Verbindung gestört';}
+ finally{tvBusy=false;}
+}
+tvButton.addEventListener('click',()=>{
+ if(tvRoom){if(confirm('TV-Verbindung beenden?')){tvRoom=null;tvButton.textContent='TV verbinden';}return;}
+ const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+ tvRoom={id:token(),token:token()};
+ const url=new URL('./tv.html',location.href);url.hash=new URLSearchParams({server:tvServer,room:tvRoom.id}).toString();
+ const panel=document.createElement('dialog');
+ const label=document.createElement('p');label.textContent='TV-Link im Browser des Fernsehers öffnen. Nur mit Personen teilen, die den Spielstand sehen dürfen.';
+ const field=document.createElement('textarea');field.value=url.href;field.readOnly=true;field.rows=4;field.style.width='100%';
+ const copy=document.createElement('button');copy.textContent='Link kopieren';copy.onclick=async()=>{try{await navigator.clipboard.writeText(field.value);copy.textContent='Kopiert';}catch{field.select();}};
+ const close=document.createElement('button');close.textContent='Schließen';close.onclick=()=>panel.close();
+ panel.append(label,field,copy,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
+ tvPublish();
+});
+setInterval(()=>{if(tvRoom)tvPublish();},10000);
+window.addEventListener('online',tvPublish);
 function save() {
+  tvPublish();
   try {
     localStorage.setItem(key, JSON.stringify(data));
     storageError = false;
