@@ -26,13 +26,15 @@ const localOptions = {langs:[language],processLocally:true};
 
 export function createSpeechInput({
   onStatus, onToggle, onCommand, onLocalDownload = () => {}, onSample = () => {},
-  quickNumbers = () => false, sideCommands = () => false
+  quickNumbers = () => false, sideCommands = () => false, hitCommands = () => false
 }, env = globalThis) {
   const Input = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
   let recognition, restart, wake;
   let local = false, failures = 0;
   let mode = '';
+  let lastHitCommand = null;
+  const nowMs = () => env.performance?.now() ?? performance.now();
   if (typeof Input?.available === 'function') {
     Promise.resolve().then(() => Input.available(localOptions))
       .then(result => {
@@ -72,6 +74,7 @@ export function createSpeechInput({
     let numericIndex = -1;
     let numericPrefix = [];
     let noSpeech = false;
+    let bookedInUtterance = false;
     const current = () => active && rec === recognition;
     function clearPending() {
       pending = null;
@@ -80,6 +83,7 @@ export function createSpeechInput({
       if (!current()) return false;
       const before = performance.now();
       if (!onCommand(command)) return false;
+      bookedInUtterance = true;
       const now = performance.now();
       const afterSpeech = endedAt === null ? null : Math.max(0, Math.round(now - endedAt));
       const elapsed = afterSpeech === null ? '' : ' · ' + afterSpeech + ' ms nach Sprachende';
@@ -114,8 +118,17 @@ export function createSpeechInput({
       if (candidate) accept(candidate.index,candidate.command,candidate.raw,'Zwischenergebnis');
     }
     rec.onaudiostart = () => { if (current()) onStatus('Mikrofon aktiv · ' + mode + '-Erkennung'); };
-    rec.onspeechstart = () => { clearPending(); endedAt = null; };
-    rec.onspeechend = () => { endedAt = performance.now(); commitPending(); };
+    rec.onspeechstart = () => {
+      clearPending();
+      endedAt = null;
+      bookedInUtterance = false;
+      if (current() && hitCommands()) onStatus('Höre …');
+    };
+    rec.onspeechend = () => {
+      endedAt = performance.now();
+      commitPending();
+      if (current() && hitCommands() && !bookedInUtterance) onStatus('Warte auf Erkennung …');
+    };
     rec.onresult = ({resultIndex,results}) => {
       if (!current()) return;
       for (let index = resultIndex; index < results.length; index++) {
@@ -123,6 +136,26 @@ export function createSpeechInput({
         const result = results[index];
         const raw = result[0].transcript;
         const text = normalize(raw);
+        if (hitCommands()) {
+          clearPending();
+          const source = result.isFinal ? 'Endergebnis' : 'Sofort';
+          const command = /^(?:treffer|getroffen|ja treffer)$/.test(text) ? 17
+            : /^(?:nein|daneben|nein daneben|fehlschuss|kein treffer)$/.test(text) ? 18 : null;
+          if (command !== null) {
+            failures = 0;
+            const now = nowMs();
+            const duplicate = lastHitCommand?.command === command && now - lastHitCommand.at < 900;
+            if (duplicate) {
+              bookedInUtterance = true;
+              acceptedThrough = index;
+              onStatus('Schon gebucht: ' + (command === 17 ? 'Treffer' : 'Daneben'));
+            } else if (book(command,command === 17 ? 'Treffer' : 'Daneben',source)) {
+              acceptedThrough = index;
+              lastHitCommand = {command,at:now};
+            }
+          } else if (result.isFinal) onStatus('Sag Treffer oder daneben.');
+          continue;
+        }
         if (sideCommands()) {
           clearPending();
           const side = /^(?:treffer )?(links|rechts)$/.exec(text);
@@ -190,6 +223,7 @@ export function createSpeechInput({
   });
   return {
     get active() { return active; },
+    clearRepeatGuard() { lastHitCommand = null; },
     async downloadLocal() {
       if (typeof Input?.install !== 'function') return;
       onLocalDownload(false);
@@ -209,6 +243,7 @@ export function createSpeechInput({
       if (!Input) return onStatus('Spracherkennung in diesem Browser nicht verfügbar.');
       active = true;
       failures = 0;
+      lastHitCommand = null;
       onToggle(true);
       onStatus('Bereit: eins, zwei, drei, vier, null oder Trefferposition');
       env.navigator?.wakeLock?.request('screen').then(lock => {

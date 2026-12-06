@@ -1,6 +1,6 @@
 import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
-  id, createGame, stats, score, winners, turn, shoot, undo, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
+  id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
 
 const key = 'ms31-shooting-challenge-v1';
 const defaults = {
@@ -23,7 +23,7 @@ try {
 } catch {
   storageError = true;
 }
-const activeModes=['sides','classic','target','speed','sniper'];
+const activeModes=['hits','sides','classic','target','speed','sniper'];
 if(!activeModes.includes(data.settings.mode))data.settings.mode='classic';
 let screen = data.game ? 'game' : 'setup';
 try {
@@ -80,6 +80,7 @@ const speech = createSpeechInput({
   onStatus: message => { micStatus.textContent = message; },
   quickNumbers: () => quickNumbersField.checked,
   sideCommands: () => screen === 'game' && data.game?.mode === 'sides',
+  hitCommands: () => screen === 'game' && data.game?.mode === 'hits',
   onSample: sample => {
     samples.push(sample);
     if (samples.length > 30) samples.shift();
@@ -99,9 +100,9 @@ const speech = createSpeechInput({
     const active = turn(data.game);
     if (!active || active.reveal) return false;
     if (command === 5 && !data.game.players.some(player => player.shots.length)) return false;
-    const zone = command >= 15 ? command - 10 : command;
-    dispatch(command === 5 ? 'undo' : 'shot', {shot:String(zone)});
-    if (command < 5 && !data.settings.sound && !quickNumbersField.checked) voiceTone(command < 4);
+    const zone = command === 18 ? 4 : command >= 15 ? command - 10 : command;
+    dispatch(command === 5 ? 'undo' : 'shot', {shot:String(zone), source:'voice'});
+    if ((command < 5 || command >= 17) && !data.settings.sound && (!quickNumbersField.checked || command >= 17)) voiceTone(zone !== 4);
     return true;
   }
 });
@@ -328,6 +329,8 @@ function renderGame() {
   if (game.mode === 'classic') instruction = game.alternating
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
+  const lastHit = latestGenericHit(game);
+  if (game.mode === 'hits') instruction = 'Sag „Treffer“ oder „daneben“. „Nein“ zählt ebenfalls als Fehlschuss.';
   if (game.mode === 'sides') instruction = 'Sag „links“ oder „rechts“. Fehlschüsse kannst du am Tor antippen.';
   if (game.mode === 'sniper') {
     const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
@@ -345,7 +348,9 @@ function renderGame() {
     <div class="game-grid"><section class="rink" aria-label="Schusserfassung"><p class="instruction" aria-live="polite">${current ? instruction : 'Die Runde wurde lokal gespeichert.'}</p>
     ${current?.reveal ? `<div class="memory"><span aria-label="${current.memory.map(z => zones[z]).join(', ')}">${current.memory.map(z => arrows[z]).join(' ')}</span><button class="primary" data-action="ready">Bereit</button></div>` : ''}
     ${['speed','rapid'].includes(game.mode)?'<p id="training-clock"></p>':''}<div id="goal-slot"></div>
-    <div class="game-actions"><button data-action="undo" ${rows.some(p => p.shots.length) ? '' : 'disabled'}>↶ Korrigieren</button>
+    <div class="game-actions">${lastHit ? `<div class="hit-side-edit"><span>Letzter Treffer · ${escape(lastHit.player.name)}</span>
+      <button data-action="hit-side" data-side="0" aria-pressed="${lastHit.shot.side === 0}">Links zuordnen</button>
+      <button data-action="hit-side" data-side="1" aria-pressed="${lastHit.shot.side === 1}">Rechts zuordnen</button></div>` : ''}<button data-action="undo" ${rows.some(p => p.shots.length) ? '' : 'disabled'}>↶ Korrigieren</button>
     ${!current && leaders.length > 1 ? '<button class="primary" data-action="playoff">Stechen starten</button>' : ''}
     ${!current ? (data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit) ? '<button class="primary" data-action="next-series">Nächste Partie →</button><button data-action="end-series">Serie beenden</button>' : '<button data-action="new">Neues Training</button>') : '<button data-action="setup">Training pausieren</button>'}</div></section>
     <section class="panel scoreboard"><h2>Live-Tabelle</h2><div class="metrics">
@@ -361,18 +366,18 @@ function renderGame() {
   const slot = app.querySelector('#goal-slot');
   if (goal.parentNode !== slot) slot.append(goal);
   const sideMode = game.mode === 'sides';
-  goal.querySelector('.goal').classList.toggle('side-goal',sideMode);
+  goal.querySelector('.goal').classList.toggle('side-goal',sideMode || game.mode === 'hits');
   const buttons = goal.querySelectorAll('[data-shot]');
   buttons.forEach(button => {
     const z = Number(button.dataset.shot);
-    button.hidden = z !== 4 && (sideMode ? z < 5 : z >= 5);
+    button.hidden = !validZone(game,z);
     button.disabled = button.hidden || !current || !!current.reveal;
     button.classList.toggle('last-hit', z === lastShot && lastCorrect);
     button.classList.toggle('last-miss', z === lastShot && !lastCorrect);
     if (z >= 5) {
-      const count = player.sides[z - 5];
+      const count = z === 7 ? player.hits : player.sides[z - 5];
       button.querySelector('strong').textContent = count;
-      button.setAttribute('aria-label',(z === 5 ? 'Links' : 'Rechts') + ', ' + count + ' Treffer');
+      button.setAttribute('aria-label',(z === 7 ? 'Treffer erfassen' : z === 5 ? 'Links' : 'Rechts') + ', ' + count + ' Treffer');
       return;
     }
     if (z === 4) return;
@@ -415,7 +420,7 @@ function renderStatistics() {
   ${rank.length ? table(['Rang','Spieler','Rekord','Datum'],rank.map((entry,i) => [rank.findIndex(item => item.rankScore === rank[i].rankScore)+1,escape(entry.name),settings.mode==='speed'?entry.score+' Felder'+(entry.time!=null?' / '+(entry.time/1000).toFixed(2)+' s':''):settings.mode==='classic'?entry.score+' Felder / '+entry.pucks+' Pucks':entry.score,formatDate(entry.date)])) : '<p class="muted">Für diese Einstellungen gibt es noch keine Ergebnisse.</p>'}
   </section><section class="panel"><h2>Gesamtbilanz</h2>
   ${totals.size ? table(['Spieler','Treffer / Pucks','Quote','Serie','Siege'],[...totals.values()].map(t => [escape(t.name),t.hits+' / '+t.shots,(t.shots?Math.round(100*t.hits/t.shots):0)+'%',t.best,t.wins])) : '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
-  ${[...totals.values()].map(t => `<details><summary>${escape(t.name)} · Eckentreffer und Auszeichnungen</summary><p>${t.corners.map((n,i) => zones[i] + ' ' + n).join(' · ')}</p>${t.sides.some(Boolean) ? '<p>Trainingsmodus Links/Rechts · Links ' + t.sides[0] + ' · Rechts ' + t.sides[1] + '</p>' : ''}<p class="gold">${Object.entries(t.awards).map(([name,n]) => name + ' × ' + n).join(' · ')}</p></details>`).join('')}
+  ${[...totals.values()].map(t => `<details><summary>${escape(t.name)} · Eckentreffer und Auszeichnungen</summary><p>${t.corners.map((n,i) => zones[i] + ' ' + n).join(' · ')}</p>${t.sides.some(Boolean) ? '<p>Zugeordnete Seitentreffer · Links ' + t.sides[0] + ' · Rechts ' + t.sides[1] + '</p>' : ''}<p class="gold">${Object.entries(t.awards).map(([name,n]) => name + ' × ' + n).join(' · ')}</p></details>`).join('')}
   </section><section class="panel"><h2>Verlauf</h2>
   ${data.history.slice().reverse().map(game => `<details><summary>${formatDate(game.finishedAt)} · ${modes[game.mode][0]}${formatDifficulty(game)} · ${game.limit} Pucks</summary>
   ${table(['Spieler','Treffer','Quote','Punkte','Auszeichnungen'],dataRows(game).map(p => [escape(p.name),p.hits,p.rate+'%',p.score,p.awards.join(' · ') || '–']))}</details>`).join('') || '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
@@ -518,12 +523,20 @@ const actions = {
     data.game.players[active.index].revealed.push(active.chunk);
     save();
   },
-  shot({shot}) {
+  'hit-side'({side}) {
+    const lastHit = latestGenericHit(data.game);
+    if (!lastHit) return;
+    const value = Number(side);
+    lastHit.shot.side = lastHit.shot.side === value ? null : value;
+    persistResult();
+  },
+  shot({shot,source}) {
     const active = turn(data.game);
     if (!active || active.reveal) return;
     if(data.game.mode==='rapid'&&!active.playoff&&Date.now()-data.game.players[active.index].startedAt>=data.game.duration*1000){data.game.players[active.index].timedOut=true;persistResult();return;}
     const zone = Number(shot);
-    if (!(data.game.mode === 'sides' ? [4,5,6] : [0,1,2,3,4]).includes(zone)) return;
+    if (!validZone(data.game,zone)) return;
+    if (source !== 'voice') speech.clearRepeatGuard();
     goal.querySelectorAll('.last-hit,.last-miss').forEach(b=>b.classList.remove('last-hit','last-miss'));
     goal.querySelector('[data-shot="'+zone+'"]')?.classList.add(zone!==4?'last-hit':'last-miss');
     const awards = shoot(data.game,zone);
@@ -550,7 +563,7 @@ const actions = {
     announce(awards);
     
   },
-  undo() { clearEffect(); lastShot = -1; undo(data.game); persistResult(); announce(); },
+  undo() { speech.clearRepeatGuard(); clearEffect(); lastShot = -1; undo(data.game); persistResult(); announce(); },
   playoff() {
     clearEffect();
     data.game.tiebreak.push({players:winners(data.game),shots:[]});

@@ -2,6 +2,7 @@ export const zones = ['Oben links', 'Oben rechts', 'Unten links', 'Unten rechts'
 export const english = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 export const arrows = ['↖', '↗', '↙', '↘'];
 export const modes = {
+  hits: ['Nur Treffer', 'Sag Treffer oder daneben. Die Seite kannst du später antippen.'],
   sides: ['Links/Rechts', 'Sag links oder rechts. Oben und unten zählen gleich.'],
   speed: ['Speed Challenge','Vier Ecken in möglichst kurzer Zeit bestätigen.'],
   rapid: ['Rapid Fire','Möglichst viele Treffer innerhalb der Zeit.'],
@@ -34,14 +35,16 @@ export function stats(shots, limit, mode) {
   const corners = [0,0,0,0];
   const sides = [0,0];
   let misses = 0, points = 0, run = 0, best = 0, fourAt = 0, unique = 0, perfectSniper = false;
-  shots.forEach(({zone, correct}, index) => {
+  shots.forEach(({zone, correct, side}, index) => {
     points += Number(correct);
     if (zone === 4) {
       misses++;
       run = 0;
       return;
     }
-    if (zone >= 5) sides[zone - 5]++;
+    if (zone === 7) {
+      if (side === 0 || side === 1) sides[side]++;
+    } else if (zone >= 5) sides[zone - 5]++;
     else if (++corners[zone] === 1) unique++;
     if (unique === 4 && !fourAt) {
       fourAt = index + 1;
@@ -96,11 +99,24 @@ export function turn(game) {
   const reveal = game.mode === 'memory' && !player.revealed.includes(chunk);
   return {index, shots:player.shots, chunk, reveal, memory:game.sequence.slice(chunk * size, (chunk + 1) * size)};
 }
+export function validZone(game, zone) {
+  const zones = game.mode === 'hits' ? [4,7] : game.mode === 'sides' ? [4,5,6] : [0,1,2,3,4];
+  return zones.includes(zone);
+}
+export function latestGenericHit(game) {
+  if (game.mode !== 'hits' || game.tiebreak.length) return null;
+  const offset = game.players.map(player => player.shots.length);
+  for (let i = (game.shotOrder?.length ?? 0) - 1; i >= 0; i--) {
+    const index = game.shotOrder[i];
+    const shot = game.players[index].shots[--offset[index]];
+    if (shot?.zone === 7) return {shot,player:game.players[index]};
+  }
+  return null;
+}
 export function shoot(game, zone) {
   const active = turn(game);
   if (active && !active.playoff && game.mode==='rapid' && game.players[active.index].startedAt && Date.now()-game.players[active.index].startedAt>=game.duration*1000) return [];
-  const allowed = game.mode === 'sides' ? [4,5,6] : [0,1,2,3,4];
-  if (!active || active.reveal || !allowed.includes(zone)) return [];
+  if (!active || active.reveal || !validZone(game,zone)) return [];
   if (active.playoff) {
     active.playoff.shots.push(zone);
     return [];
