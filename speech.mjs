@@ -1,7 +1,7 @@
 export function shotCommand(transcript) {
   const words = transcript.toLocaleLowerCase('de-DE')
     .replace(/[^a-zäöüß\s]/g,' ').replace(/\s+/g,' ').trim();
-  if (/^treffer$/.test(words)) return 7;
+  if (/^(treffer|trefer|treffa|treff er|treff a)$/.test(words)) return 7;
   if (/^daneben$/.test(words)) return 4;
   return null;
 }
@@ -35,10 +35,10 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     if(localReady && 'processLocally' in session) session.processLocally=true;
     session.continuous = true;
     session.interimResults = true;
-    session.maxAlternatives = 1;
+    session.maxAlternatives = 3;
     const current = () => active && recognition === session;
     const handled = new Map();
-    if(env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,8));}catch{}}
+    if(env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:5));}catch{}}
     let noSpeech = false;
     let speechEndedAt=null;
     session.onspeechstart=()=>{speechEndedAt=null;};
@@ -63,8 +63,12 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
         const result=results[index];
-        const words=result[0].transcript.toLocaleLowerCase('de-DE').replace(/[^a-zäöüß\s]/g,' ').trim().split(/\s+/);
-        const commands=words.map(shotCommand);
+        const parse=raw=>{const exact=shotCommand(raw);if(exact!==null)return [exact];return raw.toLocaleLowerCase('de-DE').replace(/[^a-zäöüß\s]/g,' ').trim().split(/\s+/).map(shotCommand);};
+        let commands=parse(result[0].transcript);
+        if(commands.some(z=>z===null)&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
+          const alternatives=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length&&a.every(z=>z!==null));
+          if(alternatives.length&&alternatives.every(a=>a.join(',')===alternatives[0].join(',')))commands=alternatives[0];
+        }
         if(!commands.length||commands.some(z=>z===null)){if(result.isFinal)onStatus('Sag Treffer oder Daneben.');continue;}
         const booked=handled.get(index)||[];
         if(booked.some((z,i)=>commands[i]!==z))continue;
