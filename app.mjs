@@ -38,7 +38,8 @@ const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
 let tvRoom=null,tvBusy=false,tvDirty=false;
 try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
 const tvButton=document.createElement('button');
-tvButton.textContent=tvRoom?'TV · Wiederverbinden':'TV verbinden';
+tvButton.textContent=tvRoom?'▣ TV · Wiederverbinden':'▣ TV / Cast';
+tvButton.setAttribute('aria-label','TV und zweiten Bildschirm verbinden');
 nav.parentNode.append(tvButton);
 function tvSnapshot(){
  const g=data.game;
@@ -58,22 +59,26 @@ async function tvPublish(){
  const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),5000);
  const response=await fetch(tvServer+'/room/'+room.id,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.token},body:JSON.stringify(tvSnapshot()),signal:controller.signal}).finally(()=>clearTimeout(timer));
  if(!response.ok)throw Error('TV '+response.status);
- if(tvRoom===room)tvButton.textContent='TV · verbunden';
+ if(tvRoom===room)tvButton.textContent='▣ TV · verbunden';
  }
  }catch{if(tvRoom)tvButton.textContent='TV · Verbindung gestört';}
  finally{tvBusy=false;}
 }
 tvButton.addEventListener('click',()=>{
- if(tvRoom){if(confirm('TV-Verbindung beenden?')){tvRoom=null;try{sessionStorage.removeItem(key+':tv')}catch{}tvButton.textContent='TV verbinden';}return;}
+
  const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
- tvRoom={id:token(),token:token()};try{sessionStorage.setItem(key+':tv',JSON.stringify(tvRoom))}catch{}
- const url=new URL('./tv.html',location.href);url.hash=new URLSearchParams({server:tvServer,room:tvRoom.id}).toString();
+ tvRoom??={id:token(),token:token()};try{sessionStorage.setItem(key+':tv',JSON.stringify(tvRoom))}catch{}
+ const url=new URL('./tv.html',location.href);url.hash='room='+tvRoom.id;
  const panel=document.createElement('dialog');
- const label=document.createElement('p');label.textContent='TV-Link im Browser des Fernsehers öffnen. Nur mit Personen teilen, die den Spielstand sehen dürfen.';
+ const label=document.createElement('p');label.textContent='Am Fernseher die Seite tv.html der MS31-App öffnen und den TV-Code eingeben. Alternativ den vollständigen Link öffnen. Nur mit berechtigten Zuschauern teilen.';
  const field=document.createElement('textarea');field.value=url.href;field.readOnly=true;field.rows=4;field.style.width='100%';
  const copy=document.createElement('button');copy.textContent='Link kopieren';copy.onclick=async()=>{try{await navigator.clipboard.writeText(field.value);copy.textContent='Kopiert';}catch{field.select();}};
  const close=document.createElement('button');close.textContent='Schließen';close.onclick=()=>panel.close();
- panel.append(label,field,copy,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
+ const code=document.createElement('p');code.textContent='TV-Code: '+tvRoom.id;
+ const open=document.createElement('button');open.textContent='Zweiten Bildschirm öffnen';open.onclick=()=>window.open(url.href,'ms31-tv');
+ const cast=document.createElement('button');cast.textContent='Gerät auswählen';cast.onclick=async()=>{try{await new PresentationRequest(url.href).start();}catch{label.textContent='Keine kompatible Anzeige verbunden. TV-Link oder TV-Code verwenden.';}};cast.hidden=typeof PresentationRequest==='undefined';
+ const stop=document.createElement('button');stop.textContent='Verbindung trennen';stop.onclick=()=>{tvRoom=null;try{sessionStorage.removeItem(key+':tv')}catch{}tvButton.textContent='▣ TV / Cast';panel.close();};
+ panel.append(label,code,field,copy,open,cast,stop,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
  tvPublish();
 });
 setInterval(()=>{if(tvRoom)tvPublish();},10000);
