@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10141c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Eishockey-Schusstraining mit vier Zielplatten, sechs Spielmodi und lokaler Statistik.">
+  <title>MS31 Shooting Challenge</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand" aria-label="MS31 Shooting Challenge">
+      <span class="logo">MS<span>31</span></span><span class="brand-title">SHOOTING<br>CHALLENGE</span>
+    </div>
+    <button id="nav" data-action="statistics">Statistik</button>
+  </header>
+  <main id="app"></main>
+  <footer><span>MS31 SHOOTING CHALLENGE · V1.0</span><span id="status" role="status"></span></footer>
+  <template id="goal">
+    <div class="goal-frame">
+      <div class="goal">
+        <button type="button" class="plate" data-shot="0" data-action="shot"></button>
+        <button type="button" class="plate" data-shot="1" data-action="shot"></button>
+        <button type="button" class="plate" data-shot="2" data-action="shot"></button>
+        <button type="button" class="plate" data-shot="3" data-action="shot"></button>
+        <button type="button" class="miss" data-shot="4" data-action="shot" aria-label="Fehlschuss erfassen">✕ Daneben</button>
+      </div>
+      <div class="award" aria-live="polite"></div>
+    </div>
+  </template>
+  <noscript>Für die Schusserfassung muss JavaScript aktiviert sein.</noscript>
+</body>
+</html>

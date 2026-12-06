@@ -1,0 +1,346 @@
+import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
+  id, createGame, stats, score, winners, turn, shoot, undo} from './game.mjs';
+
+const key = 'ms31-shooting-challenge-v1';
+const defaults = {
+  profiles:[{id:'p1',name:'Spieler 1'},{id:'p2',name:'Spieler 2'}], selected:['p1','p2'],
+  settings:{mode:'classic',limit:8,difficulty:'normal',voice:false,sound:false},
+  game:null, history:[]
+};
+const app = document.querySelector('#app');
+const nav = document.querySelector('#nav');
+const status = document.querySelector('#status');
+const goal = document.querySelector('#goal').content.firstElementChild.cloneNode(true);
+const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+let data = defaults;
+let storageError = false;
+let offlineReady = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(key));
+  if (saved && Array.isArray(saved.profiles) && Array.isArray(saved.history)) data = saved;
+} catch {
+  storageError = true;
+}
+let screen = data.game ? 'game' : 'setup';
+let edit = '';
+let message = '';
+let effects;
+let audioContext;
+let lastShot = -1;
+let lastCorrect = false;
+let shotTimer;
+
+function save() {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+    storageError = false;
+  } catch {
+    storageError = true;
+  }
+  showStatus();
+}
+function showStatus() {
+  status.textContent = storageError ? 'Lokales Speichern fehlgeschlagen' : offlineReady ? 'Offline bereit' : '';
+}
+function speak(text, next) {
+  if (!data.settings.voice || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  for (const phrase of [...text, ...(next ? [next] : [])]) {
+    const utterance = new SpeechSynthesisUtterance(phrase);
+    utterance.lang = 'en-US';
+    const localVoice = speechSynthesis.getVoices().find(voice => voice.localService && voice.lang === 'en-US');
+    if (localVoice) utterance.voice = localVoice;
+    speechSynthesis.speak(utterance);
+  }
+}
+function playTone(correct) {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!data.settings.sound || !Audio) return;
+  try {
+    audioContext ??= new Audio();
+    const context = audioContext;
+    context.resume().then(() => {
+      const tone = context.createOscillator(), gain = context.createGain();
+      tone.frequency.value = correct ? 660 : 220;
+      gain.gain.setValueAtTime(.08, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, context.currentTime + .13);
+      tone.connect(gain).connect(context.destination);
+      tone.start();
+      tone.stop(context.currentTime + .13);
+    }).catch(() => {});
+  } catch {}
+}
+function announce(awards = []) {
+  const game = data.game;
+  const active = game && turn(game);
+  const target = active && !active.playoff && game.mode === 'target' && game.sequence[active.shots.length];
+  speak(awards, Number.isInteger(target) ? english[target] : '');
+}
+function table(headers, rows) {
+  return `<div class="table-wrap"><table><thead><tr>${headers.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead>
+  <tbody>${rows.map(row => `<tr>${row.map((cell, i) => i === 0 ? '<th scope="row">' + cell + '</th>' : '<td>' + cell + '</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function profileEditor() {
+  return `<div class="profiles">${data.profiles.map(person => `<div class="profile">
+    <label><input type="checkbox" data-select="${person.id}" ${data.selected.includes(person.id) ? 'checked' : ''}> ${escape(person.name)}</label>
+    <button class="compact" data-action="edit" data-id="${person.id}" aria-label="${escape(person.name)} bearbeiten">✎</button></div>`).join('')}</div>
+    <form id="profile-form" class="inline"><label class="sr" for="player-name">${edit ? 'Spielername bearbeiten' : 'Neuer Spielername'}</label>
+    <input id="player-name" name="name" maxlength="40" required placeholder="Neuer Spielername" value="${escape(data.profiles.find(p => p.id === edit)?.name ?? '')}">
+    <button>${edit ? 'Speichern' : 'Hinzufügen'}</button>
+    ${edit ? '<button type="button" data-action="cancel-edit">Abbrechen</button><button type="button" data-action="delete">Löschen</button>' : ''}</form>
+    <p id="profile-message" class="form-message" role="status">${escape(message)}</p>`;
+}
+function renderSetup() {
+  const {mode,limit,difficulty,voice,sound} = data.settings;
+  app.innerHTML = `<div class="setup-heading"><h1>Schusstraining</h1><p>Erfasse jeden Schuss direkt am Tor.</p></div>
+  ${data.game ? '<div class="resume"><button class="primary" data-action="resume">Training fortsetzen</button><button data-action="discard">Runde verwerfen</button></div>' : ''}
+  <div class="setup-grid"><section class="panel"><h2>Spielmodus</h2><div class="modes">
+  ${Object.entries(modes).map(([code,[name,description]]) => `<button data-action="mode" data-mode="${code}" aria-pressed="${code === mode}">
+    <strong>${name}</strong><span>${description}</span></button>`).join('')}</div></section>
+  <section class="panel settings"><h2>Spieler</h2>${profileEditor()}
+    <h2>Pucks pro Spieler</h2><div class="inline presets">${[5,8,10,12,20].map(n => `<button data-action="limit" data-value="${n}" aria-pressed="${limit === n}">${n}</button>`).join('')}
+    <label class="custom"><span>Eigene</span><input id="limit" type="number" min="1" max="100" step="1" inputmode="numeric" value="${limit}"></label></div>
+    ${usesDifficulty(mode) ? `<label class="difficulty">Schwierigkeit <select id="difficulty">
+      ${Object.entries(difficultyLabels).map(([value,label]) => `<option value="${value}" ${value === difficulty ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <p class="muted small">${mode === 'memory' ? 'Merke dir je nach Stufe 2, 3 oder 5 Ziele am Stück.' : 'Leicht mit zwei Ecken, Normal mit vier, Schwer mit kurz sichtbarer Markierung.'}</p>` : ''}
+    <div class="audio"><label><input id="voice" type="checkbox" ${voice ? 'checked' : ''}> Englische Ansagen</label>
+    <label><input id="sound" type="checkbox" ${sound ? 'checked' : ''}> Schuss-Sound</label></div>
+    <button class="primary start" data-action="start" ${data.game || !data.selected.length ? 'disabled' : ''}>Training starten <span aria-hidden="true">→</span></button>
+  </section></div>`;
+}
+function dataRows(game) {
+  return game.players.map(player => ({...player,...stats(player.shots, game.limit),score:score(game,player.shots)}));
+}
+function previousBest(player, game) {
+  const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === 'record');
+  const results = comparable.flatMap(round => round.players.filter(p => p.id === player.id).map(p => stats(p.shots,round.limit).hits));
+  return results.length ? Math.max(...results) : null;
+}
+function renderGame() {
+  const game = data.game;
+  const current = turn(game);
+  const leaders = winners(game);
+  const rows = dataRows(game);
+  const index = current?.index ?? game.players.length - 1;
+  const player = rows[index];
+  const shots = player.shots;
+  const target = current && !current.playoff && game.mode === 'target' ? game.sequence[shots.length] : -1;
+  const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
+  const best = game.mode === 'record' ? previousBest(player,game) : null;
+  let instruction = 'Getroffene Platte oder Daneben antippen.';
+  if (current?.playoff) instruction = 'Stechen · Ein Puck pro Spieler. Jede Platte zählt.';
+  if (current?.reveal) instruction = 'Zielreihenfolge einprägen und dann auf Bereit tippen.';
+  else if (game.mode === 'memory') instruction = 'Ziele in der gemerkten Reihenfolge treffen.';
+  if (target >= 0) instruction = 'Nächstes Ziel · ' + (game.difficulty === 'hard' ? 'Präge dir die aufleuchtende Ecke ein.' : zones[target]);
+  app.innerHTML = `<div class="game-heading"><div><p class="eyebrow">${modes[game.mode][0]}${formatDifficulty(game)}</p>
+    <h1>${escape(current ? player.name : result)}</h1></div>
+    ${current ? `<span class="turn-count">${index + 1} / ${game.players.length}</span>` : ''}</div>
+    <div class="game-grid"><section class="rink" aria-label="Schusserfassung"><p class="instruction" aria-live="polite">${current ? instruction : 'Die Runde wurde lokal gespeichert.'}</p>
+    ${current?.reveal ? `<div class="memory"><span aria-label="${current.memory.map(z => zones[z]).join(', ')}">${current.memory.map(z => arrows[z]).join(' ')}</span><button class="primary" data-action="ready">Bereit</button></div>` : ''}
+    <div id="goal-slot"></div>
+    <div class="game-actions"><button data-action="undo" ${rows.some(p => p.shots.length) ? '' : 'disabled'}>↶ Korrigieren</button>
+    ${!current && leaders.length > 1 ? '<button class="primary" data-action="playoff">Stechen starten</button>' : ''}
+    ${!current ? '<button data-action="new">Neue Runde</button>' : '<button data-action="setup">Training pausieren</button>'}</div></section>
+    <section class="panel scoreboard"><h2>Live-Tabelle</h2><div class="metrics">
+      <div><strong>${current?.playoff ? 1 : game.limit - shots.length}</strong><span>Pucks übrig</span></div>
+      <div><strong>${player.hits}</strong><span>Treffer</span></div><div><strong>${player.rate}%</strong><span>Quote</span></div></div>
+    ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',entry.score]))}
+    ${game.tiebreak.length ? '<h3>Stechen</h3>' + table(['Runde','Treffer','Daneben'],game.tiebreak.map((round,i) => [i+1,...[true,false].map(hit => round.players.filter((_,k) => round.shots[k] !== undefined && (round.shots[k] < 4) === hit).map(j => escape(rows[j].name)).join(', ') || '–')])) : ''}
+    ${game.mode === 'record' ? '<p>' + (best === null ? 'Erste Runde für deinen Rekord.' : 'Persönlicher Rekord: ' + best + ' Treffer' + (!current && player.hits > best ? ' · Neuer Rekord!' : '')) + '</p>' : ''}
+    <div class="puck-strip" aria-label="Schussfolge">${Array.from({length:game.limit},(_,j) => `<span title="Puck ${j+1}: ${shots[j] ? (shots[j].correct ? 'Punkt' : 'Ohne Punkt') : 'Offen'}" class="${shots[j] ? (shots[j].correct ? 'good' : 'bad') : ''}"></span>`).join('')}</div>
+    ${!current ? rows.map(entry => entry.awards.length ? `<p class="gold"><strong>${escape(entry.name)}</strong> · ${entry.awards.join(' · ')}</p>` : '').join('') : ''}
+    </section></div>`;
+  app.querySelector('#goal-slot').append(goal);
+  const buttons = goal.querySelectorAll('button');
+  buttons.forEach((button,z) => {
+    button.disabled = !current || !!current.reveal;
+    button.classList.toggle('last-hit', z === lastShot && lastCorrect);
+    button.classList.toggle('last-miss', z === lastShot && !lastCorrect);
+    if (z >= 4) return;
+    button.setAttribute('aria-label', zones[z] + (z === target ? ', Ziel' : '') + ', ' + player.corners[z] + ' Treffer');
+    button.classList.toggle('marked', z === target);
+    button.classList.toggle('brief', game.difficulty === 'hard' && z === target);
+    button.innerHTML = `<span>${player.corners[z]}</span>`;
+  });
+}
+function renderStatistics() {
+  const settings = data.settings;
+  const comparable = data.history.filter(game => game.mode === settings.mode && game.limit === settings.limit && (!usesDifficulty(game.mode) || game.difficulty === settings.difficulty));
+  const totals = new Map(), ranking = new Map();
+  for (const game of data.history) {
+    for (const player of dataRows(game)) {
+      const currentName = data.profiles.find(p => p.id === player.id)?.name ?? player.name;
+      const total = totals.get(player.id) ?? {name:currentName,hits:0,shots:0,best:0,wins:0,corners:[0,0,0,0],awards:{}};
+      total.hits += player.hits;
+      total.shots += game.limit;
+      total.best = Math.max(total.best,player.best);
+      if (game.players.length > 1 && winners(game).length === 1 && game.players[winners(game)[0]].id === player.id) total.wins++;
+      player.corners.forEach((count,i) => total.corners[i] += count);
+      player.awards.forEach(name => total.awards[name] = (total.awards[name] ?? 0) + 1);
+      totals.set(player.id,total);
+    }
+  }
+  for (const game of comparable) {
+    for (const player of dataRows(game)) {
+      const record = ranking.get(player.id);
+      if (!record || player.score > record.score) ranking.set(player.id,{name:totals.get(player.id).name,score:player.score,date:game.finishedAt});
+    }
+  }
+  const formatDate = date => new Date(date).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'});
+  const rank = [...ranking.values()].sort((a,b) => b.score - a.score || a.date.localeCompare(b.date));
+  app.innerHTML = `<h1>Statistik</h1><div class="statistics"><section class="panel"><h2>Bestenliste</h2>
+  <p>${modes[settings.mode][0]}${formatDifficulty(settings)} · ${settings.limit} Pucks</p>
+  ${rank.length ? table(['Rang','Spieler','Rekord','Datum'],rank.map((entry,i) => [rank.findIndex(item => item.score === rank[i].score)+1,escape(entry.name),entry.score,formatDate(entry.date)])) : '<p class="muted">Für diese Einstellungen gibt es noch keine Ergebnisse.</p>'}
+  </section><section class="panel"><h2>Gesamtbilanz</h2>
+  ${totals.size ? table(['Spieler','Treffer / Pucks','Quote','Serie','Siege'],[...totals.values()].map(t => [escape(t.name),t.hits+' / '+t.shots,Math.round(100*t.hits/t.shots)+'%',t.best,t.wins])) : '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
+  ${[...totals.values()].map(t => `<details><summary>${escape(t.name)} · Eckentreffer und Auszeichnungen</summary><p>${t.corners.map((n,i) => zones[i] + ' ' + n).join(' · ')}</p><p class="gold">${Object.entries(t.awards).map(([name,n]) => name + ' × ' + n).join(' · ')}</p></details>`).join('')}
+  </section><section class="panel"><h2>Verlauf</h2>
+  ${data.history.slice().reverse().map(game => `<details><summary>${formatDate(game.finishedAt)} · ${modes[game.mode][0]}${formatDifficulty(game)} · ${game.limit} Pucks</summary>
+  ${table(['Spieler','Treffer','Quote','Punkte','Auszeichnungen'],dataRows(game).map(p => [escape(p.name),p.hits,p.rate+'%',p.score,p.awards.join(' · ') || '–']))}</details>`).join('') || '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
+  </section></div>`;
+}
+function render(action, details = {}) {
+  nav.textContent = screen === 'statistics' ? 'Zum Training' : 'Statistik';
+  nav.dataset.action = screen === 'statistics' ? 'return' : 'statistics';
+  if (screen === 'game') renderGame();
+  else if (screen === 'statistics') renderStatistics();
+  else renderSetup();
+  if (action) {
+    const selector = action === 'shot' ? `[data-shot="${details.shot}"]` : `[data-action="${action}"]`;
+    const matching = [...app.querySelectorAll(selector)].find(el => Object.entries(details).every(([key,value]) => el.dataset[key] === value));
+    matching?.focus({preventScroll:true});
+  }
+}
+function persistResult() {
+  const game = data.game;
+  data.history = data.history.filter(previous => previous.id !== game.id);
+  if (!turn(game)) {
+    game.finishedAt ??= new Date().toISOString();
+    data.history.push(JSON.parse(JSON.stringify(game)));
+  } else game.finishedAt = null;
+  save();
+}
+function clearEffect() {
+  clearTimeout(effects);
+  goal.classList.remove('celebrate');
+  goal.querySelector('.award').textContent = '';
+}
+function setLimit(value) {
+  data.settings.limit = Math.min(100, Math.max(1, Math.trunc(Number(value) || 8)));
+}
+const actions = {
+  setup() { screen = 'setup'; },
+  statistics() { screen = 'statistics'; },
+  return() { screen = data.game ? 'game' : 'setup'; },
+  resume() { screen = 'game'; announce(); },
+  mode({mode}) { data.settings.mode = mode; save(); },
+  limit({value}) { setLimit(value); save(); },
+  edit({id}) { edit = id; message = ''; },
+  'cancel-edit'() { edit = ''; message = ''; },
+  delete() {
+    if (!confirm('Spielerprofil löschen? Bisherige Ergebnisse bleiben im Verlauf erhalten.')) return;
+    data.profiles = data.profiles.filter(p => p.id !== edit);
+    data.selected = data.selected.filter(value => value !== edit);
+    edit = ''; message = ''; save();
+  },
+  start() {
+    if (data.game || !data.selected.length) return;
+    const input = document.querySelector('#limit');
+    setLimit(input.value);
+    const players = data.profiles.filter(p => data.selected.includes(p.id));
+    data.game = createGame(data.settings,players);
+    screen = 'game'; clearEffect(); save(); announce();
+  },
+  discard() {
+    if (!data.game.finishedAt && !confirm('Laufende Runde verwerfen?')) return;
+    data.game = null; clearEffect(); save();
+  },
+  new() { data.game = null; clearEffect(); screen = 'setup'; save(); },
+  ready() {
+    const active = turn(data.game);
+    data.game.players[active.index].revealed.push(active.chunk);
+    save();
+  },
+  shot({shot}) {
+    const active = turn(data.game);
+    if (!active || active.reveal) return;
+    const zone = Number(shot);
+    const awards = shoot(data.game,zone);
+    lastShot = zone;
+    lastCorrect = zone < 4;
+    clearTimeout(shotTimer);
+    shotTimer = setTimeout(() => {
+      lastShot = -1;
+      goal.querySelectorAll('.last-hit,.last-miss').forEach(button => button.classList.remove('last-hit','last-miss'));
+    },380);
+    playTone(zone < 4);
+    persistResult();
+    if (awards.length) {
+      clearEffect();
+      goal.querySelector('.award').textContent = awards.join(' · ');
+      if (awards.includes('YOU ARE A SNIPER!')) goal.classList.add('celebrate');
+      navigator.vibrate?.(60);
+      effects = setTimeout(clearEffect,2100);
+    }
+    announce(awards);
+  },
+  undo() { clearEffect(); lastShot = -1; undo(data.game); persistResult(); announce(); },
+  playoff() {
+    clearEffect();
+    data.game.tiebreak.push({players:winners(data.game),shots:[]});
+    persistResult();
+  }
+};
+document.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (!button || button.disabled) return;
+  const {action,...details} = button.dataset;
+  actions[action]?.(details);
+  render(action,details);
+  if (action === 'edit') document.querySelector('#player-name')?.focus();
+  if (action === 'ready') goal.querySelector('button')?.focus();
+});
+app.addEventListener('change', event => {
+  const field = event.target;
+  if (field.dataset.select) {
+    data.selected = data.selected.filter(id => id !== field.dataset.select);
+    if (field.checked) data.selected.push(field.dataset.select);
+    app.querySelector('.start').disabled = !!data.game || !data.selected.length;
+  }
+  if (field.id === 'limit') {
+    setLimit(field.value);
+    field.value = data.settings.limit;
+    app.querySelectorAll('[data-value]').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.value) === data.settings.limit));
+  }
+  if (field.id === 'difficulty') data.settings.difficulty = field.value;
+  if (field.id === 'voice' || field.id === 'sound') data.settings[field.id] = field.checked;
+  save();
+});
+app.addEventListener('submit', event => {
+  event.preventDefault();
+  const field = event.target.elements.name;
+  const name = field.value.trim();
+  if (!name || data.profiles.some(p => p.id !== edit && p.name.toLocaleLowerCase('de') === name.toLocaleLowerCase('de'))) {
+    message = name ? 'Diesen Namen gibt es bereits.' : 'Bitte einen Namen eingeben.';
+    document.querySelector('#profile-message').textContent = message;
+    field.focus();
+    return;
+  }
+  const person = data.profiles.find(p => p.id === edit);
+  if (person) person.name = name;
+  else {
+    const playerId = id();
+    data.profiles.push({id:playerId,name});
+    data.selected.push(playerId);
+  }
+  edit = ''; message = ''; save(); render();
+  document.querySelector('#player-name').focus({preventScroll:true});
+});
+render();
+showStatus();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => { offlineReady = true; showStatus(); })
+    .catch(() => { if (!storageError) status.textContent = 'Offline-Modus nicht verfügbar'; });
+}
