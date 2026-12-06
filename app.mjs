@@ -245,11 +245,12 @@ function renderGame() {
   const slot = app.querySelector('#goal-slot');
   if (goal.parentNode !== slot) slot.append(goal);
   const sideMode = game.mode === 'sides';
-  goal.querySelector('.goal').classList.toggle('side-goal',sideMode || game.mode === 'hits');
+  goal.querySelector('.goal').classList.toggle('side-goal',sideMode);
+  goal.querySelector('.goal').classList.toggle('voice-goal',game.mode==='hits');
   const buttons = goal.querySelectorAll('[data-shot]');
   buttons.forEach(button => {
     const z = Number(button.dataset.shot);
-    button.hidden = !validZone(game,z);
+    button.hidden = game.mode==='hits' ? z===5||z===6||z===7 : !validZone(game,z);
     button.disabled = button.hidden || !current || !!current.reveal;
     button.classList.toggle('last-hit', z === lastShot && lastCorrect);
     button.classList.toggle('last-miss', z === lastShot && !lastCorrect);
@@ -260,6 +261,7 @@ function renderGame() {
       return;
     }
     if (z === 4) return;
+    if(game.mode==='hits'){button.textContent='✓';button.setAttribute('aria-label','Treffer erfassen – symbolischer Zielkreis');return;}
     button.setAttribute('aria-label', zones[z] + (z === target ? ', Ziel' : '') + ', ' + player.corners[z] + ' Treffer');
     button.classList.toggle('marked', z === target);
     button.classList.toggle('brief', game.difficulty === 'hard' && z === target);
@@ -331,7 +333,7 @@ function render(action, details = {}) {
   if (screen === 'game') renderGame();
   else if (screen === 'statistics') renderStatistics();
   else renderSetup();
-  if (action) {
+  if (action && details.source!=='voice') {
     const selector = action === 'shot' ? `[data-shot="${details.shot}"]` : `[data-action="${action}"]`;
     const matching = [...app.querySelectorAll(selector)].find(el => Object.entries(details).every(([key,value]) => el.dataset[key] === value));
     matching?.focus({preventScroll:true});
@@ -417,13 +419,15 @@ const actions = {
     const active = turn(data.game);
     if (!active || active.reveal) return;
     if(data.game.mode==='rapid'&&!active.playoff&&Date.now()-data.game.players[active.index].startedAt>=data.game.duration*1000){data.game.players[active.index].timedOut=true;persistResult();return;}
-    const zone = Number(shot);
+    const requested = Number(shot);
+    const zone = data.game.mode==='hits'&&requested>=0&&requested<4?7:requested;
     if (!validZone(data.game,zone)) return;
     if (source !== 'voice') speech.clearRepeatGuard();
     goal.querySelectorAll('.last-hit,.last-miss').forEach(b=>b.classList.remove('last-hit','last-miss'));
-    goal.querySelector('[data-shot="'+zone+'"]')?.classList.add(zone!==4?'last-hit':'last-miss');
+    const visualZone=zone===7?(source!=='voice'&&requested<4?requested:stats(active.shots,data.game.limit,data.game.mode).hits%4):zone;
+    goal.querySelector('[data-shot="'+visualZone+'"]')?.classList.add(zone!==4?'last-hit':'last-miss');
     const awards = shoot(data.game,zone);
-    lastShot = turn(data.game)?.index===active.index ? zone : -1;
+    lastShot = visualZone;
     lastCorrect = zone !== 4;
     clearTimeout(shotTimer);
     shotTimer = setTimeout(() => {
