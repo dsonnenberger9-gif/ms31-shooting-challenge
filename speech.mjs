@@ -24,7 +24,10 @@ export function voiceCommand(raw) {
 const language = 'de-DE';
 const localOptions = {langs:[language],processLocally:true};
 
-export function createSpeechInput({onStatus,onToggle,onCommand,onLocalDownload = () => {}}, env = globalThis) {
+export function createSpeechInput({
+  onStatus, onToggle, onCommand, onLocalDownload = () => {}, onSample = () => {},
+  quickNumbers = () => false
+}, env = globalThis) {
   const Input = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
   let recognition, restart, wake;
@@ -59,45 +62,73 @@ export function createSpeechInput({onStatus,onToggle,onCommand,onLocalDownload =
     rec.lang = language;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 2;
+    const numbersOnly = quickNumbers();
+    rec.maxAlternatives = numbersOnly ? 1 : 2;
     const useLocal = local && 'processLocally' in rec;
     if (useLocal) rec.processLocally = true;
     mode = useLocal ? 'lokal' : 'Browser';
     let acceptedThrough = -1;
-    let pending = null, pendingTimer, endedAt = null;
+    let pending = null, endedAt = null;
+    let numericIndex = -1;
+    let numericPrefix = [];
+    let noSpeech = false;
     const current = () => active && rec === recognition;
     function clearPending() {
-      clearTimeout(pendingTimer);
       pending = null;
     }
-    function accept(index, command, raw, source) {
-      if (!current() || index <= acceptedThrough) return;
+    function book(command, raw, source) {
+      if (!current()) return false;
       const before = performance.now();
-      if (!onCommand(command)) return;
-      acceptedThrough = index;
+      if (!onCommand(command)) return false;
       const now = performance.now();
-      const elapsed = endedAt === null ? '' : ' · ' + Math.round(now - endedAt) + ' ms nach Sprachende';
+      const afterSpeech = endedAt === null ? null : Math.max(0, Math.round(now - endedAt));
+      const elapsed = afterSpeech === null ? '' : ' · ' + afterSpeech + ' ms nach Sprachende';
+      onSample({source, afterSpeech, app:Math.round(now - before)});
       onStatus('Erfasst: ' + raw + ' · ' + source + elapsed + ' · App ' + Math.round(now - before) + ' ms');
+      return true;
+    }
+    function accept(index, command, raw, source) {
+      if (index > acceptedThrough && book(command,raw,source)) acceptedThrough = index;
+    }
+    function acceptNumbers(index, text, final) {
+      const tokens = text.split(' ');
+      if (index !== numericIndex) {
+        numericIndex = index;
+        numericPrefix = [];
+      }
+      const commands = tokens.map(token => numbers[token]);
+      const exact = tokens.length <= 8 && tokens.every(token => Object.hasOwn(numbers,token));
+      if (exact && numericPrefix.every((command,i) => commands[i] === command)) {
+        for (let i = numericPrefix.length; i < commands.length; i++) {
+          if (!book(commands[i],tokens[i],final ? 'Endergebnis' : 'Sofort')) break;
+          numericPrefix.push(commands[i]);
+        }
+      } else if (final && !numericPrefix.length) {
+        onStatus('Keine Zahl erkannt: ' + text);
+      }
+      if (final) acceptedThrough = index;
     }
     function commitPending() {
       const candidate = pending;
       clearPending();
       if (candidate) accept(candidate.index,candidate.command,candidate.raw,'Zwischenergebnis');
     }
-    function schedulePending() {
-      clearTimeout(pendingTimer);
-      if (pending && endedAt !== null) pendingTimer = setTimeout(commitPending,60);
-    }
     rec.onaudiostart = () => { if (current()) onStatus('Mikrofon aktiv · ' + mode + '-Erkennung'); };
     rec.onspeechstart = () => { clearPending(); endedAt = null; };
-    rec.onspeechend = () => { endedAt = performance.now(); schedulePending(); };
+    rec.onspeechend = () => { endedAt = performance.now(); commitPending(); };
     rec.onresult = ({resultIndex,results}) => {
       if (!current()) return;
       for (let index = resultIndex; index < results.length; index++) {
         if (index <= acceptedThrough) continue;
         const result = results[index];
         const raw = result[0].transcript;
-        const number = numericCommand(normalize(raw));
+        const text = normalize(raw);
+        if (numbersOnly) {
+          failures = 0;
+          acceptNumbers(index,text,result.isFinal);
+          continue;
+        }
+        const number = numericCommand(text);
         if (number !== null) {
           clearPending();
           failures = 0;
@@ -116,7 +147,7 @@ export function createSpeechInput({onStatus,onToggle,onCommand,onLocalDownload =
           else onStatus('Nicht erkannt: ' + raw);
         } else if (command !== null && command <= 4) {
           pending = {index,command,raw};
-          schedulePending();
+          if (endedAt !== null) commitPending();
         } else clearPending();
       }
     };
@@ -131,12 +162,13 @@ export function createSpeechInput({onStatus,onToggle,onCommand,onLocalDownload =
         onStatus('Verbindung wird erneut versucht');
         return;
       }
-      if (!['no-speech','aborted'].includes(error)) stop('Mikrofon: ' + error);
+      if (error === 'no-speech') noSpeech = true;
+      else if (error !== 'aborted') stop('Mikrofon: ' + error);
     };
     rec.onend = () => {
       if (current() && endedAt !== null) commitPending();
       else clearPending();
-      if (current()) restart = setTimeout(start,failures ? 1000 : 40);
+      if (current()) restart = setTimeout(start,failures ? 1000 : noSpeech ? 150 : 0);
     };
     try { rec.start(); }
     catch { stop('Spracherkennung konnte nicht starten'); }

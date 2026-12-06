@@ -43,6 +43,22 @@ try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
 const mic = document.querySelector('#mic');
 const micStatus = document.querySelector('#mic-status');
 const localSpeechButton = document.querySelector('#local-speech');
+const quickNumbersField = document.querySelector('#quick-numbers');
+const speechSamples = document.querySelector('#speech-samples');
+let samples = [];
+quickNumbersField.checked = data.settings.quickNumbers === true;
+quickNumbersField.onchange = () => {
+  data.settings.quickNumbers = quickNumbersField.checked;
+  save();
+};
+function showSpeechSamples() {
+  const delayed = samples.filter(sample => sample.afterSpeech !== null);
+  const average = key => Math.round(delayed.reduce((total,sample) => total + sample[key],0) / delayed.length);
+  speechSamples.textContent = samples.length
+    ? samples.length + ' letzte Befehle · ' + samples.filter(sample => sample.source === 'Sofort').length + ' sofort gebucht' +
+      (delayed.length ? ' · Ø ' + average('afterSpeech') + ' ms nach Sprachende (' + delayed.length + ' messbar), davon Ø ' + average('app') + ' ms in der App' : ' · kein Sprachende vor der Buchung gemeldet')
+    : 'Noch keine Sprachbefehle erfasst.';
+}
 let voiceAudio;
 function voiceSay(text) {
   if (!window.speechSynthesis) return;
@@ -62,10 +78,18 @@ function voiceTone(hit) {
 function voiceAction(cmd){const click=action=>{const b=document.querySelector('button[data-action="'+action+'"]:not(:disabled)');if(b){b.click();return true;}return false;};if(cmd===6)return screen==='setup'&&!data.game&&click('start');if(cmd===7)return screen==='game'&&click('setup');if(cmd===8)return screen==='setup'&&click('resume');if(screen!=='game'||!data.game)return false;const g=data.game,t=turn(g),p=g.players[t?.index??0],st=stats(p.shots,g.limit,g.mode);if(cmd===9){voiceSay(p.name+': '+st.hits+' Treffer aus '+p.shots.length+' Schüssen');return true;}if(cmd===10){voiceSay(t?Math.max(0,g.limit-p.shots.length)+' Pucks übrig':'Runde beendet');return true;}if(cmd===11)return click('next-series');if(cmd===12){if(!g.finishedAt){voiceSay('Bitte zuerst die Runde abschließen');return true;}if(confirm('Trainingsserie beenden?'))return click('end-series');return true;}if(cmd===13)return click('ready');if(cmd===14){const c=st.corners;const weak=c.indexOf(Math.min(...c));voiceSay('Trefferquote '+st.rate+' Prozent. '+zones.map((z,i)=>z+' '+c[i]).join(', ')+'. Trainingsvorschlag: '+zones[weak]+' gezielt üben.');return true;}return false;}
 const speech = createSpeechInput({
   onStatus: message => { micStatus.textContent = message; },
+  quickNumbers: () => quickNumbersField.checked,
+  onSample: sample => {
+    samples.push(sample);
+    if (samples.length > 30) samples.shift();
+    showSpeechSamples();
+  },
   onLocalDownload: available => { localSpeechButton.hidden = !available; },
   onToggle: active => {
     mic.textContent = active ? '🎙 Sprache an' : '🎙 Sprache starten';
     mic.setAttribute('aria-pressed', String(active));
+    quickNumbersField.disabled = active;
+    if (active) { samples = []; showSpeechSamples(); }
   },
   onCommand: command => {
     if (document.querySelector('dialog[open]') || window.speechSynthesis?.speaking) return false;
@@ -75,7 +99,7 @@ const speech = createSpeechInput({
     if (!active || active.reveal) return false;
     if (command === 5 && !data.game.players.some(player => player.shots.length)) return false;
     dispatch(command === 5 ? 'undo' : 'shot', {shot:String(command)});
-    if (command < 5 && !data.settings.sound) voiceTone(command < 4);
+    if (command < 5 && !data.settings.sound && !quickNumbersField.checked) voiceTone(command < 4);
     return true;
   }
 });
