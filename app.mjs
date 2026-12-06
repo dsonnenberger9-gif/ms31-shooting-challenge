@@ -268,7 +268,17 @@ function renderStatistics() {
   ${table(['Spieler','Treffer','Quote','Punkte','Auszeichnungen'],dataRows(game).map(p => [escape(p.name),p.hits,p.rate+'%',p.score,p.awards.join(' · ') || '–']))}</details>`).join('') || '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
   </section></div>`;
 }
+let autoNextTimer;
 function render(action, details = {}) {
+  clearTimeout(autoNextTimer);
+  if(screen==='game' && data.game?.finishedAt && data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit)){
+    const completedId=data.game.id;
+    autoNextTimer=setTimeout(()=>{
+      if(screen==='game' && data.game?.id===completedId && data.game.finishedAt && !data.series.ended){
+        actions['next-series']();render();
+      }
+    },3000);
+  }
   menu.hidden = screen === 'setup';
   try {
     sessionStorage.setItem(key + ':view', screen);
