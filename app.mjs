@@ -43,7 +43,7 @@ function tvSnapshot(){
  const g=data.game;
  const active=g&&turn(g);
  const rows=g?(data.series?seriesTotals(data.series,g):dataRows(g).map(p=>({...p,shots:p.shots.length,wins:0}))):[];
- return {heading:g?(modes[g.mode][0]+' · '+(active?g.players[active.index].name+' am Zug':'Partie beendet')+(data.series?' · Partie '+(data.series.rounds.length+(g.finishedAt?0:1))+'/'+(data.series.limit||'∞'):'')):'Warte auf Training',players:rows.map(p=>({name:p.name,hits:p.hits,shots:p.shots,rate:Math.round(p.rate*10)/10,wins:p.wins||0}))};
+ return {heading:g?(modes[g.mode][0]+' · '+(active?g.players[active.index].name+' am Zug':'Partie beendet')+(data.series?' · Partie '+(data.series.rounds.length+(g.finishedAt?0:1))+'/'+(data.series.limit||'∞'):'')):'Warte auf Training',players:rows.map(p=>({name:p.name,hits:p.hits,shots:p.shots,rate:Math.round(p.rate*10)/10,wins:p.wins||0,misses:p.shots-p.hits,points:p.points??p.score??0})),roundPlayers:g?dataRows(g).map(p=>({name:p.name,hits:p.hits,shots:p.shots.length,remaining:Math.max(0,g.limit-p.shots.length),rate:p.rate,points:p.score,active:active?.index===g.players.findIndex(x=>x.id===p.id)})):[]};
 }
 async function tvPublish(){
  if(!tvRoom)return;
@@ -54,7 +54,8 @@ async function tvPublish(){
  while(tvDirty&&tvRoom){
  tvDirty=false;
  const room=tvRoom;
- const response=await fetch(tvServer+'/room/'+room.id,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.token},body:JSON.stringify(tvSnapshot()),signal:AbortSignal.timeout(5000)});
+ const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),5000);
+ const response=await fetch(tvServer+'/room/'+room.id,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.token},body:JSON.stringify(tvSnapshot()),signal:controller.signal}).finally(()=>clearTimeout(timer));
  if(!response.ok)throw Error('TV '+response.status);
  if(tvRoom===room)tvButton.textContent='TV · verbunden';
  }
