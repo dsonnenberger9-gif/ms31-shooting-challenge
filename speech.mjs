@@ -1,7 +1,7 @@
 export function shotCommand(transcript) {
   const words = transcript.toLocaleLowerCase('de-DE')
     .replace(/[^a-zäöüß\s]/g,' ').replace(/\s+/g,' ').trim();
-  if (/^(treffer|trefer|treffa|treff er|treff a)$/.test(words)) return 7;
+  if (/^(treffer|trefer|treffa|treff er|treff a|treff)$/.test(words)) return 7;
   if (/^daneben$/.test(words)) return 4;
   return null;
 }
@@ -97,7 +97,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       clearTimeout(recovery);
       recognition = null;
-      restart = setTimeout(listen,failures ? 500 : noSpeech ? 50 : 0);
+      restart = setTimeout(listen,failures ? 500 : noSpeech ? 0 : 0);
     };
     try { session.start(); } catch { stop('Mikrofon konnte nicht gestartet werden.'); }
   }
