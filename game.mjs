@@ -21,7 +21,7 @@ export function createGame(settings, players, random = Math.random) {
     sequence.push(pool[Math.floor(random() * pool.length)]);
   }
   return {
-    id:id(), mode, limit, difficulty, sequence,
+    id:id(), mode, limit, difficulty, sequence, alternating:settings.alternating === true, shotOrder:[],
     players:players.map(({id,name}) => ({id,name,shots:[],revealed:[]})),
     tiebreak:[], finishedAt:null
   };
@@ -77,7 +77,9 @@ export function turn(game) {
   if (playoff && playoff.shots.length < playoff.players.length) {
     return {index:playoff.players[playoff.shots.length], playoff, shots:[]};
   }
-  const index = game.players.findIndex(player => !turnComplete(game, player));
+  const available = game.players.map((player,index)=>({player,index})).filter(({player})=>!turnComplete(game,player));
+  const last = game.shotOrder?.at(-1) ?? -1;
+  const index = game.alternating ? (available.find(p=>p.index>last) ?? available[0])?.index ?? -1 : available[0]?.index ?? -1;
   if (index < 0) return null;
   const player = game.players[index];
   const size = {easy:2,normal:3,hard:5}[game.difficulty];
@@ -95,6 +97,7 @@ export function shoot(game, zone) {
   const old = stats(active.shots, game.limit, game.mode).awards;
   const correct = zone < 4 && (!usesDifficulty(game.mode) || game.sequence[active.shots.length] === zone);
   active.shots.push({zone,correct});
+  (game.shotOrder ??= []).push(active.index);
   return stats(active.shots, game.limit, game.mode).awards.filter(award => !old.includes(award));
 }
 export function undo(game) {
@@ -103,7 +106,7 @@ export function undo(game) {
     if (last.shots.length) last.shots.pop();
     else game.tiebreak.pop();
   } else {
-    const player = game.players.findLast(person => person.shots.length);
+    const player = game.shotOrder?.length ? game.players[game.shotOrder.pop()] : game.players.findLast(person => person.shots.length);
     if (player) {
       const current = turn(game);
       if (current && game.players[current.index] !== player && current.shots.length === 0) {
@@ -113,4 +116,28 @@ export function undo(game) {
     }
   }
   game.finishedAt = null;
+}
+
+export function createSeries(settings, players) {
+  return {id:id(), settings:{...settings}, players:players.map(p=>({...p})), rounds:[], limit:Math.max(0,Math.trunc(Number(settings.rounds ?? 1)))};
+}
+export function nextSeriesGame(series) {
+  if (series.ended || (series.limit && series.rounds.length >= series.limit)) return null;
+  const offset=series.rounds.length % series.players.length;
+  return createGame(series.settings,[...series.players.slice(offset),...series.players.slice(0,offset)]);
+}
+export function seriesTotals(series, current) {
+  const games=[...series.rounds,...(current && !series.rounds.some(g=>g.id===current.id)?[current]:[])];
+  return series.players.map(p=>{
+    const total={id:p.id,name:p.name,hits:0,shots:0,misses:0,wins:0,points:0,snipers:0};
+    for(const g of games){
+      const index=g.players.findIndex(x=>x.id===p.id);
+      if(index<0) continue;
+      const shots=g.players[index].shots, st=stats(shots,g.limit,g.mode);
+      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=score(g,shots);total.snipers+=Number(!!st.fourAt);
+      const w=winners(g);if(g.finishedAt && w.length===1 && w[0]===index)total.wins++;
+      for(const round of g.tiebreak){const j=round.players.indexOf(index);if(j>=0 && round.shots[j]!==undefined){total.shots++;if(round.shots[j]<4)total.hits++;else total.misses++;}}
+    }
+    return {...total,rate:total.shots?100*total.hits/total.shots:0};
+  }).sort((a,b)=>b.rate-a.rate);
 }
