@@ -43,7 +43,9 @@ function voiceCommand(raw){
  if(Object.prototype.hasOwnProperty.call(shortcuts,t))return shortcuts[t];
  if(/^(daneben|nein|fehlschuss|kein treffer|vorbei)$/.test(t))return 4;
  if(/^(zurück|korrektur|rückgängig)$/.test(t))return 5;
- const m=t.match(/^(?:treffer )?(oben links|links oben|oben rechts|rechts oben|unten links|links unten|unten rechts|rechts unten)$/);
+ const normalized=t.replace(/^(?:treffer|getroffen|schuss) /,'').replace(/\b(?:link|links|linx|linkes|lings)\b/g,'links').replace(/\b(?:obn|oben|obenrum)\b/g,'oben');
+ if(/^(?:links oben|oben links|links oben getroffen|oben links getroffen|top left|eins|nummer eins)$/.test(normalized))return 0;
+ const m=normalized.match(/^(?:treffer )?(oben links|links oben|oben rechts|rechts oben|unten links|links unten|unten rechts|rechts unten)$/);
  if(!m)return null;
  return (m[1].includes('unten')?2:0)+(m[1].includes('rechts')?1:0);
 }
@@ -59,13 +61,20 @@ function voiceAction(cmd){const click=action=>{const b=document.querySelector('b
 function stopMic(message=''){listening=false;clearTimeout(restart);if(wake){wake.release().catch(()=>{});wake=null;}mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
 function startMic(){
  if(!listening)return;
- const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=false;rec.maxAlternatives=1;rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudiostart=()=>{micStatus.textContent='Mikrofon aktiv – bitte sprechen';};
- rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;failures=0;const raw=e.results[i][0].transcript;const cmd=voiceCommand(raw);if(document.querySelector('dialog[open]'))continue;if(window.speechSynthesis?.speaking)continue;if(cmd===null){micStatus.textContent='Nicht erkannt: '+raw;continue;}if(cmd===lastVoice&&Date.now()-lastVoiceAt<450)continue;
- if(cmd>=6){if(voiceAction(cmd)){lastVoice=cmd;lastVoiceAt=Date.now();micStatus.textContent='Erfasst: '+raw;}break;}
- if(screen!=='game'||!data.game)continue;
- const button=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(button){lastVoice=cmd;lastVoiceAt=Date.now();button.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw;}else micStatus.textContent='Derzeit kein Schuss möglich';break;}};
+ const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;const committed=new Set();let pending=null;let pendingTimer=null;let speechEnded=false;let speechEndAt=0;
+ const cancelPending=()=>{clearTimeout(pendingTimer);pending=null;};
+ rec.onspeechstart=()=>{speechEnded=false;speechEndAt=0;cancelPending();};
+ rec.onspeechend=()=>{speechEnded=true;speechEndAt=performance.now();if(pending)queuePending();};
+ function queuePending(){clearTimeout(pendingTimer);if(!pending||!speechEnded)return;pendingTimer=setTimeout(()=>{if(pending&&recognition===rec&&listening){const p=pending;cancelPending();accept(p.i,p.cmd,p.raw);}},120);}
+ function accept(i,cmd,raw){if(committed.has(i)||recognition!==rec||!listening||document.querySelector('dialog[open]')||window.speechSynthesis?.speaking)return; if(cmd>=6){if(voiceAction(cmd)){committed.add(i);micStatus.textContent='Erfasst: '+raw;}return;}if(screen!=='game'||!data.game)return;const b=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(!b)return;committed.add(i);b.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw+(speechEndAt?' · '+Math.round(performance.now()-speechEndAt)+' ms':'');}
+rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudiostart=()=>{micStatus.textContent='Mikrofon aktiv – bitte sprechen';};
+ rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(committed.has(i))continue;const result=e.results[i];const raw=result[0].transcript;const primary=voiceCommand(raw);let cmd=primary;
+ if(result.isFinal&&cmd===null){const alternatives=Array.from(result).slice(1).map(a=>voiceCommand(a.transcript)).filter(v=>v!==null);if(alternatives.length&&alternatives.every(v=>v===alternatives[0]))cmd=alternatives[0];}
+ if(result.isFinal){cancelPending();failures=0;if(cmd!==null)accept(i,cmd,raw);else micStatus.textContent='Nicht erkannt: '+raw;continue;}
+ if(cmd!==null&&cmd>=0&&cmd<=4){pending={i,cmd,raw};queuePending();}else cancelPending();
+ }};
  rec.onerror=e=>{if(recognition!==rec)return;if(e.error==='network'&&++failures<3){micStatus.textContent='Verbindung wird erneut versucht';return;}if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
- rec.onend=()=>{if(recognition===rec&&listening)restart=setTimeout(startMic,failures?1000:180);};
+ rec.onend=()=>{cancelPending();if(recognition===rec&&listening)restart=setTimeout(startMic,failures?1000:80);};
  try{rec.start()}catch{stopMic('Spracherkennung konnte nicht starten');}
 }
 mic.onclick=()=>{if(listening){stopMic();return;}if(!SpeechInput){micStatus.textContent='Spracherkennung in diesem Browser nicht verfügbar';return;}listening=true;failures=0;try{const A=window.AudioContext||window.webkitAudioContext;if(A){voiceAudio??=new A();voiceAudio.resume().catch(()=>{});}}catch{}keepAwake();mic.textContent='🎙 Sprache an';mic.setAttribute('aria-pressed','true');micStatus.textContent='Bereit: eins, zwei, drei, vier, null oder Trefferposition';startMic();};
