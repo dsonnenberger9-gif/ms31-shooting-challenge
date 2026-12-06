@@ -154,3 +154,7 @@ summary { min-height: 32px; }
   margin-inline: auto;
   padding: 10px 18px 0;
 }
+
+.goal.voice-goal .plate {border-radius:50%;background:#263747;color:#c6d2dd;transition:none;touch-action:manipulation;}
+.goal.voice-goal .plate.last-hit {background:#16803c;border-color:#a1ffc2;color:white;box-shadow:0 0 16px #56e298b3;}
+.goal.voice-goal .plate .voice-number {display:none;}
