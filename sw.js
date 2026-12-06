@@ -1,5 +1,5 @@
 const PREFIX = 'ms31-shooting-challenge:';
-const CACHE = PREFIX + '1.3.0';
+const CACHE = PREFIX + '1.3.1';
 const FILES = [
   './', './index.html', './style.css', './game.mjs', './app.mjs', './manifest.webmanifest',
   './tv.html', './tv-display.js', './icon-180.png', './icon-192.png', './icon-512.png'
@@ -16,7 +16,11 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
   event.respondWith(caches.open(CACHE).then(async cache => {
-    if (request.mode === 'navigate') return (await cache.match(new URL(request.url).pathname.endsWith('/tv.html') ? './tv.html' : './')) || fetch(request);
-    return (await cache.match(request)) || fetch(request);
+    const fallback = request.mode === 'navigate' ? (new URL(request.url).pathname.endsWith('/tv.html') ? './tv.html' : './') : request;
+    try {
+      const response = await fetch(request, {cache:'no-cache'});
+      if (response.ok) return response;
+    } catch {}
+    return (await cache.match(fallback, {ignoreSearch:true})) || Response.error();
   }));
 });
