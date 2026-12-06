@@ -59,8 +59,8 @@ function voiceAction(cmd){const click=action=>{const b=document.querySelector('b
 function stopMic(message=''){listening=false;clearTimeout(restart);if(wake){wake.release().catch(()=>{});wake=null;}mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
 function startMic(){
  if(!listening)return;
- const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=false;rec.maxAlternatives=1;rec.onstart=()=>{failures=0;};
- rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;const raw=e.results[i][0].transcript;const cmd=voiceCommand(raw);if(document.querySelector('dialog[open]'))continue;if(window.speechSynthesis?.speaking)continue;if(cmd===null){micStatus.textContent='Nicht erkannt: '+raw;continue;}if(cmd===lastVoice&&Date.now()-lastVoiceAt<450)continue;
+ const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=false;rec.maxAlternatives=1;rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudiostart=()=>{micStatus.textContent='Mikrofon aktiv – bitte sprechen';};
+ rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;failures=0;const raw=e.results[i][0].transcript;const cmd=voiceCommand(raw);if(document.querySelector('dialog[open]'))continue;if(window.speechSynthesis?.speaking)continue;if(cmd===null){micStatus.textContent='Nicht erkannt: '+raw;continue;}if(cmd===lastVoice&&Date.now()-lastVoiceAt<450)continue;
  if(cmd>=6){if(voiceAction(cmd)){lastVoice=cmd;lastVoiceAt=Date.now();micStatus.textContent='Erfasst: '+raw;}break;}
  if(screen!=='game'||!data.game)continue;
  const button=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(button){lastVoice=cmd;lastVoiceAt=Date.now();button.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw;}else micStatus.textContent='Derzeit kein Schuss möglich';break;}};
@@ -196,7 +196,7 @@ function renderSetup() {
   ${Object.entries(modes).map(([code,[name,description]]) => `<button data-action="mode" data-mode="${code}" aria-pressed="${code === mode}">
     <strong>${name}</strong><span>${description}</span></button>`).join('')}</div></section>
   <section class="panel settings"><h2>Spieler</h2>${profileEditor()}
-    <h2>Pucks pro Spieler</h2><div class="inline presets">${[5,8,10,12,20].map(n => `<button data-action="limit" data-value="${n}" aria-pressed="${limit === n}">${n}</button>`).join('')}
+    ${mode==='rapid'?`<label>Zeitlimit <select id="duration">${[30,60,120].map(n=>`<option value="${n}" ${n===(data.settings.duration||60)?'selected':''}>${n} Sekunden</option>`).join('')}</select></label>`:''}<h2>Pucks pro Spieler</h2><div class="inline presets">${[5,8,10,12,20].map(n => `<button data-action="limit" data-value="${n}" aria-pressed="${limit === n}">${n}</button>`).join('')}
     <label class="custom"><span>Eigene</span><input id="limit" type="number" min="1" max="100" step="1" inputmode="numeric" value="${limit}"></label></div>
     ${usesDifficulty(mode) ? `<label class="difficulty">Schwierigkeit <select id="difficulty">
       ${Object.entries(difficultyLabels).map(([value,label]) => `<option value="${value}" ${value === difficulty ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
@@ -231,12 +231,13 @@ function seriesPanel() {
 function renderGame() {
   const game = data.game;
   const current = turn(game);
+  if(current && ['speed','rapid'].includes(game.mode)&&!current.playoff)game.players[current.index].startedAt??=Date.now();
   const leaders = winners(game);
   const rows = dataRows(game);
   const index = current?.index ?? game.players.length - 1;
   const player = rows[index];
   const shots = player.shots;
-  const target = current && !current.playoff && game.mode === 'target' ? game.sequence[shots.length] : -1;
+  const target = current && !current.playoff && ['target','reaction'].includes(game.mode) ? game.sequence[shots.length] : -1;
   const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
   const best = game.mode === 'record' ? previousBest(player,game) : null;
   let instruction = game.mode==='classic'?'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.':'Getroffene Platte oder Daneben antippen.';
@@ -255,7 +256,7 @@ function renderGame() {
     ${current ? `<span class="turn-count">${index + 1} / ${game.players.length}</span>` : ''}</div>
     <div class="game-grid"><section class="rink" aria-label="Schusserfassung"><p class="instruction" aria-live="polite">${current ? instruction : 'Die Runde wurde lokal gespeichert.'}</p>
     ${current?.reveal ? `<div class="memory"><span aria-label="${current.memory.map(z => zones[z]).join(', ')}">${current.memory.map(z => arrows[z]).join(' ')}</span><button class="primary" data-action="ready">Bereit</button></div>` : ''}
-    <div id="goal-slot"></div>
+    ${['speed','rapid'].includes(game.mode)?'<p id="training-clock"></p>':''}<div id="goal-slot"></div>
     <div class="game-actions"><button data-action="undo" ${rows.some(p => p.shots.length) ? '' : 'disabled'}>↶ Korrigieren</button>
     ${!current && leaders.length > 1 ? '<button class="primary" data-action="playoff">Stechen starten</button>' : ''}
     ${!current ? (data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit) ? '<button class="primary" data-action="next-series">Nächste Partie →</button><button data-action="end-series">Serie beenden</button>' : '<button data-action="new">Neues Training</button>') : '<button data-action="setup">Training pausieren</button>'}</div></section>
@@ -395,7 +396,9 @@ const actions = {
     setLimit(input.value);
     const players = data.profiles.filter(p => data.selected.includes(p.id));
     data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(document.querySelector('#rounds').value)||0)));
-    data.settings.alternating=data.settings.mode!=='classic' && document.querySelector('#alternating').value==='shot';
+    data.settings.duration=Number(document.querySelector('#duration')?.value||60);
+    if(data.settings.mode==='rapid')data.settings.limit=100;
+    data.settings.alternating=!['classic','speed','rapid'].includes(data.settings.mode) && document.querySelector('#alternating').value==='shot';
     data.series=createSeries(data.settings,players);
     data.game=nextSeriesGame(data.series);
     screen = 'game'; clearEffect(); save(); announce();
@@ -432,6 +435,7 @@ const actions = {
       effects = setTimeout(clearEffect,2100);
     }
     announce(awards);
+    if(listening&&data.game.finishedAt)voiceSay(dataRows(data.game).map(p=>p.name+': '+p.hits+' Treffer, '+p.rate+' Prozent').join('. '));
   },
   undo() { clearEffect(); lastShot = -1; undo(data.game); persistResult(); announce(); },
   playoff() {
@@ -463,6 +467,7 @@ app.addEventListener('change', event => {
   }
   if(field.id==='rounds')data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(field.value)||0)));
   if(field.id==='alternating')data.settings.alternating=field.value==='shot';
+  if(field.id==='duration')data.settings.duration=Number(field.value);
   if (field.id === 'difficulty') data.settings.difficulty = field.value;
   if (field.id === 'voice' || field.id === 'sound') data.settings[field.id] = field.checked;
   save();
@@ -489,6 +494,14 @@ app.addEventListener('submit', event => {
 });
 if (data.game && !data.game.finishedAt && !turn(data.game)) persistResult();
 render();
+setInterval(()=>{
+ if(screen!=='game'||!data.game||!['speed','rapid'].includes(data.game.mode))return;
+ const g=data.game,t=turn(g);if(!t||t.playoff)return;
+ const p=g.players[t.index];p.startedAt??=Date.now();
+ const elapsed=Math.max(0,Date.now()-p.startedAt),clock=document.querySelector('#training-clock');
+ if(clock)clock.textContent=g.mode==='rapid'?'Noch '+Math.max(0,Math.ceil(g.duration-elapsed/1000))+' Sekunden':(elapsed/1000).toFixed(1)+' Sekunden';
+ if(g.mode==='rapid'&&elapsed>=g.duration*1000){p.timedOut=true;persistResult();render();if(listening&&g.finishedAt)voiceSay(dataRows(g).map(p=>p.name+': '+p.hits+' Treffer').join('. '));}
+},100);
 showStatus();
 if ('serviceWorker' in navigator) {
   const workers = navigator.serviceWorker;
