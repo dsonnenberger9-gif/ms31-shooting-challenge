@@ -11,6 +11,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
   let active = false;
   let recognition, restart, recovery;
   let failures = 0;
+  let useBias=true;
   let lastShot;
   let localReady=false;
   if(Recognition?.available) { try { Promise.resolve(Recognition.available({langs:['de-DE'],processLocally:true})).then(v=>{localReady=v==='available';}).catch(()=>{}); } catch {} }
@@ -39,8 +40,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     const current = () => active && recognition === session;
     const handled = new Map();
     let finalizedThrough=-1;
-    const startedAt=now();
-    if(env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:5));}catch{}}
+    if(useBias && env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:5));}catch{}}
     let noSpeech = false;
     let speechEndedAt=null;
     session.onspeechstart=()=>{speechEndedAt=null;};
@@ -72,29 +72,26 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
           const alternatives=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length&&a.every(z=>z!==null));
           if(alternatives.length&&alternatives.every(a=>a.join(',')===alternatives[0].join(',')))commands=alternatives[0];
         }
-        if(!commands.length||commands.some(z=>z===null)){if(result.isFinal)onStatus('Sag Treffer oder Daneben.');continue;}
+        if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
-        if(booked.some((z,i)=>commands[i]!==z))continue;
+        if(booked.some((z,i)=>commands[i]!==z)){if(result.isFinal){handled.delete(index);finalizedThrough=index;}continue;}
         for(let i=booked.length;i<commands.length&&current();i++){
           const zone=commands[i],time=now();
           if(i===0&&lastShot?.session!==session&&lastShot?.zone===zone&&time-lastShot.time<120){booked.push(zone);handled.set(index,booked);continue;}
-          if(!onShot(zone))break;
+          if(!onShot(zone)){handled.set(index,commands.slice());break;}
           booked.push(zone);handled.set(index,booked);
           failures=0;lastShot={zone,time,session};
           onStatus((zone===7?'✓ Treffer gebucht':'✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(time-speechEndedAt))+' ms nach Sprachende'));
         }
         if(result.isFinal){handled.delete(index);finalizedThrough=index;}
       }
-      // Renew only after a finalized utterance, never during an interim result.
-      if(current()&&now()-startedAt>45000&&results.length&&results[results.length-1].isFinal){
-        try{session.stop();}catch{}
-      }
     };
     session.onerror = ({error}) => {
       if (!current()) return;
+      if(error==='phrases-not-supported'){useBias=false;return;}
       if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;return;}
       if (error === 'no-speech') noSpeech = true;
-      else if (error === 'network' && ++failures < 3) onStatus('Mikrofon verbindet sich erneut …');
+      else if (error === 'network' && ++failures < 6) onStatus('Mikrofon verbindet sich erneut …');
       else if (error !== 'aborted') stop(
         error === 'not-allowed' || error === 'service-not-allowed'
           ? 'Bitte erlaube den Mikrofonzugriff.'
@@ -105,7 +102,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       clearTimeout(recovery);
       recognition = null;
-      restart = setTimeout(listen,failures ? 500 : noSpeech ? 0 : 0);
+      restart = setTimeout(listen,failures ? Math.min(1500,100*failures) : 0);
     };
     try { session.start(); } catch { stop('Mikrofon konnte nicht gestartet werden.'); }
   }
