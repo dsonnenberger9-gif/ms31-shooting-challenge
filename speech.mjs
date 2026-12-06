@@ -38,6 +38,8 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     session.maxAlternatives = 3;
     const current = () => active && recognition === session;
     const handled = new Map();
+    let finalizedThrough=-1;
+    const startedAt=now();
     if(env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:5));}catch{}}
     let noSpeech = false;
     let speechEndedAt=null;
@@ -62,6 +64,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
+        if(index<=finalizedThrough)continue;
         const result=results[index];
         const parse=raw=>{const exact=shotCommand(raw);if(exact!==null)return [exact];return raw.toLocaleLowerCase('de-DE').replace(/[^a-zäöüß\s]/g,' ').trim().split(/\s+/).map(shotCommand);};
         let commands=parse(result[0].transcript);
@@ -74,12 +77,17 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
         if(booked.some((z,i)=>commands[i]!==z))continue;
         for(let i=booked.length;i<commands.length&&current();i++){
           const zone=commands[i],time=now();
-          if(lastShot?.session!==session&&lastShot?.zone===zone&&time-lastShot.time<250){booked.push(zone);handled.set(index,booked);continue;}
+          if(i===0&&lastShot?.session!==session&&lastShot?.zone===zone&&time-lastShot.time<120){booked.push(zone);handled.set(index,booked);continue;}
           if(!onShot(zone))break;
           booked.push(zone);handled.set(index,booked);
           failures=0;lastShot={zone,time,session};
           onStatus((zone===7?'✓ Treffer gebucht':'✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(time-speechEndedAt))+' ms nach Sprachende'));
         }
+        if(result.isFinal){handled.delete(index);finalizedThrough=index;}
+      }
+      // Renew only after a finalized utterance, never during an interim result.
+      if(current()&&now()-startedAt>45000&&results.length&&results[results.length-1].isFinal){
+        try{session.stop();}catch{}
       }
     };
     session.onerror = ({error}) => {
