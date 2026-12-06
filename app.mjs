@@ -59,7 +59,7 @@ async function tvPublish(){
  const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),5000);
  const response=await fetch(tvServer+'/room/'+room.id,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.token},body:JSON.stringify(tvSnapshot()),signal:controller.signal}).finally(()=>clearTimeout(timer));
  if(!response.ok)throw Error('TV '+response.status);
- if(tvRoom===room)tvButton.textContent='▣ TV / Cast · verbunden';
+ if(tvRoom===room)tvButton.textContent='▣ TV / Cast · bereit';
  }
  }catch{if(tvRoom)tvButton.textContent='▣ TV / Cast · gestört';}
  finally{tvBusy=false;}
@@ -76,9 +76,17 @@ tvButton.addEventListener('click',()=>{
  const close=document.createElement('button');close.textContent='Schließen';close.onclick=()=>panel.close();
  const code=document.createElement('p');code.textContent='TV-Code: '+tvRoom.id;
  const open=document.createElement('button');open.textContent='Zweiten Bildschirm öffnen';open.onclick=()=>window.open(url.href,'ms31-tv');
- const cast=document.createElement('button');cast.textContent='Gerät auswählen';cast.onclick=async()=>{try{await new PresentationRequest(url.href).start();}catch{label.textContent='Keine kompatible Anzeige verbunden. TV-Link oder TV-Code verwenden.';}};cast.hidden=typeof PresentationRequest==='undefined';
+ const cast=document.createElement('button');cast.textContent='Direkt verbinden · Geräteauswahl';
+ const supported=typeof PresentationRequest==='function';
+ cast.disabled=!supported;
+ const availability=document.createElement('p');availability.textContent=supported?'Kompatible Anzeigen werden vom Browser gesucht.':'Dieser Browser unterstützt keine direkte Geräteauswahl.';
+ let request;
+ if(supported){request=new PresentationRequest(url.href);if(request.getAvailability)request.getAvailability().then(a=>{const update=()=>{availability.textContent=a.value?'Kompatible Anzeige verfügbar.':'Keine kompatible Anzeige erkannt. Geräteauswahl kann trotzdem versucht werden.';};update();a.addEventListener('change',update);panel.addEventListener('close',()=>a.removeEventListener('change',update),{once:true});}).catch(()=>{});}
+ cast.onclick=async()=>{try{const connection=await request.start();availability.textContent='Externe Anzeige gestartet.';connection.addEventListener('close',()=>{availability.textContent='Direktverbindung beendet.';});connection.addEventListener('terminate',()=>{availability.textContent='Direktverbindung beendet.';});}catch{availability.textContent='Keine Direktverbindung hergestellt.';}};
+ const help=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Kostenlose Alternativen ohne TV-Link';help.append(summary);
+ for(const instruction of ['iPhone/iPad: Kontrollzentrum → Bildschirmsynchronisierung → Fernseher auswählen (AirPlay).','Mac: Kontrollzentrum → Bildschirmsynchronisierung; alternativ Chrome → Streamen und zweiten Bildschirm als Tab auswählen.','Android: Schnelleinstellungen → Cast / Smart View.','Windows: Windows + K → drahtlose Anzeige.','Hinweis: Systemfunktionen können den Bildschirm spiegeln statt eine unabhängige Anzeige zu öffnen.']){const p=document.createElement('p');p.textContent=instruction;help.append(p);}
  const stop=document.createElement('button');stop.textContent='Verbindung trennen';stop.onclick=()=>{tvRoom=null;try{sessionStorage.removeItem(key+':tv')}catch{}tvButton.textContent='▣ TV / Cast';panel.close();};
- panel.append(label,code,field,copy,open,cast,stop,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
+ panel.append(cast,availability,open,help,label,code,field,copy,stop,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
  tvPublish();
 });
 setInterval(()=>{if(tvRoom)tvPublish();},10000);
