@@ -34,7 +34,51 @@ let lastShot = -1;
 let lastCorrect = false;
 let shotTimer;
 
+const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
+let tvRoom=null,tvBusy=false,tvDirty=false;
+const tvButton=document.createElement('button');
+tvButton.textContent='TV verbinden';
+nav.parentNode.append(tvButton);
+function tvSnapshot(){
+ const g=data.game;
+ const active=g&&turn(g);
+ const rows=g?(data.series?seriesTotals(data.series,g):dataRows(g).map(p=>({...p,shots:p.shots.length,wins:0}))):[];
+ return {heading:g?(modes[g.mode][0]+' · '+(active?g.players[active.index].name+' am Zug':'Partie beendet')+(data.series?' · Partie '+(data.series.rounds.length+(g.finishedAt?0:1))+'/'+(data.series.limit||'∞'):'')):'Warte auf Training',players:rows.map(p=>({name:p.name,hits:p.hits,shots:p.shots,rate:Math.round(p.rate*10)/10,wins:p.wins||0,misses:p.shots-p.hits,points:p.points??p.score??0})),roundPlayers:g?dataRows(g).map(p=>({name:p.name,hits:p.hits,shots:p.shots.length,remaining:Math.max(0,g.limit-p.shots.length),rate:p.rate,points:p.score,active:active?.index===g.players.findIndex(x=>x.id===p.id)})):[]};
+}
+async function tvPublish(){
+ if(!tvRoom)return;
+ tvDirty=true;
+ if(tvBusy)return;
+ tvBusy=true;
+ try{
+ while(tvDirty&&tvRoom){
+ tvDirty=false;
+ const room=tvRoom;
+ const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),5000);
+ const response=await fetch(tvServer+'/room/'+room.id,{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.token},body:JSON.stringify(tvSnapshot()),signal:controller.signal}).finally(()=>clearTimeout(timer));
+ if(!response.ok)throw Error('TV '+response.status);
+ if(tvRoom===room)tvButton.textContent='TV · verbunden';
+ }
+ }catch{if(tvRoom)tvButton.textContent='TV · Verbindung gestört';}
+ finally{tvBusy=false;}
+}
+tvButton.addEventListener('click',()=>{
+ if(tvRoom){if(confirm('TV-Verbindung beenden?')){tvRoom=null;tvButton.textContent='TV verbinden';}return;}
+ const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+ tvRoom={id:token(),token:token()};
+ const url=new URL('./tv.html',location.href);url.hash=new URLSearchParams({server:tvServer,room:tvRoom.id}).toString();
+ const panel=document.createElement('dialog');
+ const label=document.createElement('p');label.textContent='TV-Link im Browser des Fernsehers öffnen. Nur mit Personen teilen, die den Spielstand sehen dürfen.';
+ const field=document.createElement('textarea');field.value=url.href;field.readOnly=true;field.rows=4;field.style.width='100%';
+ const copy=document.createElement('button');copy.textContent='Link kopieren';copy.onclick=async()=>{try{await navigator.clipboard.writeText(field.value);copy.textContent='Kopiert';}catch{field.select();}};
+ const close=document.createElement('button');close.textContent='Schließen';close.onclick=()=>panel.close();
+ panel.append(label,field,copy,close);document.body.append(panel);panel.addEventListener('close',()=>panel.remove());panel.showModal();
+ tvPublish();
+});
+setInterval(()=>{if(tvRoom)tvPublish();},10000);
+window.addEventListener('online',tvPublish);
 function save() {
+  tvPublish();
   try {
     localStorage.setItem(key, JSON.stringify(data));
     storageError = false;
@@ -117,7 +161,7 @@ function renderSetup() {
   </section></div>`;
 }
 function dataRows(game) {
-  return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:score(game,player.shots)}));
+  return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:game.mode==='classic'?stats(player.shots,game.limit).unique:score(game,player.shots)}));
 }
 function previousBest(player, game) {
   const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === 'record');
@@ -130,7 +174,7 @@ function seriesPanel() {
   const totals=seriesTotals(series,data.game);
   const completed=series.rounds.length;
   const final=series.ended || (series.limit && completed>=series.limit);
-  const leaders=totals.filter(p=>p.shots && p.rate===totals[0].rate);
+  const leaders=totals.filter(p=>p.shots && (series.settings.mode==='classic'?p.wins===totals[0].wins&&p.fields===totals[0].fields&&p.shots===totals[0].shots:p.rate===totals[0].rate));
   return `<section class="panel"><h2>${final?'Serienergebnis':'Serienwertung'} · ${completed}/${series.limit||'∞'} Partien</h2>
   ${final && leaders.length?'<p class="gold">BEST SHOOTER: '+leaders.map(p=>escape(p.name)).join(' / ')+'</p>':''}
   ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Siege','Pkt.','Sniper'],totals.map(p=>[escape(p.name),p.shots,p.hits,p.misses,p.rate.toFixed(1)+'%',p.wins,p.points,p.snipers]))}</section>`;
@@ -146,7 +190,7 @@ function renderGame() {
   const target = current && !current.playoff && game.mode === 'target' ? game.sequence[shots.length] : -1;
   const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
   const best = game.mode === 'record' ? previousBest(player,game) : null;
-  let instruction = 'Getroffene Platte oder Daneben antippen.';
+  let instruction = game.mode==='classic'?'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.':'Getroffene Platte oder Daneben antippen.';
   if (game.mode === 'sniper') {
     const times = rows.slice(0,index).map(entry => entry.fourAt).filter(Boolean);
     instruction = times.length
@@ -224,7 +268,17 @@ function renderStatistics() {
   ${table(['Spieler','Treffer','Quote','Punkte','Auszeichnungen'],dataRows(game).map(p => [escape(p.name),p.hits,p.rate+'%',p.score,p.awards.join(' · ') || '–']))}</details>`).join('') || '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
   </section></div>`;
 }
+let autoNextTimer;
 function render(action, details = {}) {
+  clearTimeout(autoNextTimer);
+  if(screen==='game' && data.game?.finishedAt && data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit)){
+    const completedId=data.game.id;
+    autoNextTimer=setTimeout(()=>{
+      if(screen==='game' && data.game?.id===completedId && data.game.finishedAt && !data.series.ended){
+        actions['next-series']();render();
+      }
+    },3000);
+  }
   menu.hidden = screen === 'setup';
   try {
     sessionStorage.setItem(key + ':view', screen);

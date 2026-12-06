@@ -1,0 +1,13 @@
+name = "ms31-tv"
+main = "tv-worker.mjs"
+workers_dev = true
+preview_urls = false
+compatibility_date = "2026-01-01"
+[vars]
+APP_ORIGIN = "https://dsonnenberger9-gif.github.io"
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

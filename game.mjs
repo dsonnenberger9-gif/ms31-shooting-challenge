@@ -2,7 +2,7 @@ export const zones = ['Oben links', 'Oben rechts', 'Unten links', 'Unten rechts'
 export const english = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 export const arrows = ['↖', '↗', '↙', '↘'];
 export const modes = {
-  classic: ['Classic Duel', 'Jede getroffene Platte bringt einen Punkt.'],
+  classic: ['Classic Duel', 'Triff vier verschiedene Platten mit möglichst wenigen Pucks.'],
   target: ['Target Challenge', 'Nur die goldene Zielplatte bringt einen Punkt.'],
   sniper: ['Sniper Challenge', 'Triff alle vier Ecken mit möglichst wenigen Pucks. Mit der vierten Ecke endet dein Zug.'],
   memory: ['Memory Shot', 'Präge dir die Reihenfolge ein und triff die Platten aus dem Kopf.'],
@@ -53,13 +53,14 @@ export function stats(shots, limit, mode) {
 }
 export function score(game, shots) {
   const s = stats(shots, game.limit);
+  if (game.mode === 'classic') return s.unique * (game.limit + 1) - shots.length;
   if (game.mode === 'sniper') return s.fourAt ? game.limit + 5 - s.fourAt : s.unique;
   if (game.mode === 'streak') return s.best;
   return s.points;
 }
 function turnComplete(game, player) {
   return player.shots.length >= game.limit ||
-    (game.mode === 'sniper' && stats(player.shots, game.limit).fourAt > 0);
+    (['classic','sniper'].includes(game.mode) && stats(player.shots, game.limit).fourAt > 0);
 }
 export function winners(game) {
   if (game.players.some(player => !turnComplete(game, player))) return [];
@@ -123,21 +124,21 @@ export function createSeries(settings, players) {
 }
 export function nextSeriesGame(series) {
   if (series.ended || (series.limit && series.rounds.length >= series.limit)) return null;
-  const offset=series.rounds.length % series.players.length;
+  const offset=series.settings.mode === 'classic' ? 0 : series.rounds.length % series.players.length;
   return createGame(series.settings,[...series.players.slice(offset),...series.players.slice(0,offset)]);
 }
 export function seriesTotals(series, current) {
   const games=[...series.rounds,...(current && !series.rounds.some(g=>g.id===current.id)?[current]:[])];
   return series.players.map(p=>{
-    const total={id:p.id,name:p.name,hits:0,shots:0,misses:0,wins:0,points:0,snipers:0};
+    const total={id:p.id,name:p.name,hits:0,shots:0,misses:0,wins:0,points:0,snipers:0,fields:0};
     for(const g of games){
       const index=g.players.findIndex(x=>x.id===p.id);
       if(index<0) continue;
       const shots=g.players[index].shots, st=stats(shots,g.limit,g.mode);
-      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=score(g,shots);total.snipers+=Number(!!st.fourAt);
+      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=g.mode==='classic'?st.unique:score(g,shots);total.fields+=st.unique;total.snipers+=Number(!!st.fourAt);
       const w=winners(g);if(g.finishedAt && w.length===1 && w[0]===index)total.wins++;
       for(const round of g.tiebreak){const j=round.players.indexOf(index);if(j>=0 && round.shots[j]!==undefined){total.shots++;if(round.shots[j]<4)total.hits++;else total.misses++;}}
     }
     return {...total,rate:total.shots?100*total.hits/total.shots:0};
-  }).sort((a,b)=>b.rate-a.rate);
+  }).sort((a,b)=>series.settings.mode==='classic'?(b.wins-a.wins||b.fields-a.fields||a.shots-b.shots):b.rate-a.rate);
 }
