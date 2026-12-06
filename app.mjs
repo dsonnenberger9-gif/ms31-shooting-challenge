@@ -9,6 +9,7 @@ const defaults = {
 };
 const app = document.querySelector('#app');
 const nav = document.querySelector('#nav');
+const menu = document.querySelector('#menu');
 const status = document.querySelector('#status');
 const goal = document.querySelector('#goal').content.firstElementChild.cloneNode(true);
 const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
@@ -22,6 +23,9 @@ try {
   storageError = true;
 }
 let screen = data.game ? 'game' : 'setup';
+try {
+  if (sessionStorage.getItem(key + ':view') === 'setup') screen = 'setup';
+} catch {}
 let edit = '';
 let message = '';
 let effects;
@@ -93,7 +97,8 @@ function profileEditor() {
 function renderSetup() {
   const {mode,limit,difficulty,voice,sound} = data.settings;
   app.innerHTML = `<div class="setup-heading"><h1>Schusstraining</h1><p>Erfasse jeden Schuss direkt am Tor.</p></div>
-  ${data.game ? '<div class="resume"><button class="primary" data-action="resume">Training fortsetzen</button><button data-action="discard">Runde verwerfen</button></div>' : ''}
+  ${data.game ? `<div class="resume"><button data-action="resume">${data.game.finishedAt ? 'Ergebnis ansehen' : 'Training fortsetzen'}</button>
+    ${data.game.finishedAt ? '' : '<button data-action="discard">Runde verwerfen</button>'}</div>` : ''}
   <div class="setup-grid"><section class="panel"><h2>Spielmodus</h2><div class="modes">
   ${Object.entries(modes).map(([code,[name,description]]) => `<button data-action="mode" data-mode="${code}" aria-pressed="${code === mode}">
     <strong>${name}</strong><span>${description}</span></button>`).join('')}</div></section>
@@ -105,7 +110,7 @@ function renderSetup() {
       <p class="muted small">${mode === 'memory' ? 'Merke dir je nach Stufe 2, 3 oder 5 Ziele am Stück.' : 'Leicht mit zwei Ecken, Normal mit vier, Schwer mit kurz sichtbarer Markierung.'}</p>` : ''}
     <div class="audio"><label><input id="voice" type="checkbox" ${voice ? 'checked' : ''}> Englische Ansagen</label>
     <label><input id="sound" type="checkbox" ${sound ? 'checked' : ''}> Schuss-Sound</label></div>
-    <button class="primary start" data-action="start" ${data.game || !data.selected.length ? 'disabled' : ''}>Training starten <span aria-hidden="true">→</span></button>
+    <button class="primary start" data-action="start" ${!data.selected.length ? 'disabled' : ''}>${data.game ? 'Neues Training starten' : 'Training starten'} <span aria-hidden="true">→</span></button>
   </section></div>`;
 }
 function dataRows(game) {
@@ -206,6 +211,10 @@ function renderStatistics() {
   </section></div>`;
 }
 function render(action, details = {}) {
+  menu.hidden = screen === 'setup';
+  try {
+    sessionStorage.setItem(key + ':view', screen);
+  } catch {}
   nav.textContent = screen === 'statistics' ? 'Zum Training' : 'Statistik';
   nav.dataset.action = screen === 'statistics' ? 'return' : 'statistics';
   if (screen === 'game') renderGame();
@@ -250,7 +259,8 @@ const actions = {
     edit = ''; message = ''; save();
   },
   start() {
-    if (data.game || !data.selected.length) return;
+    if (!data.selected.length) return;
+    if (data.game && !data.game.finishedAt && !confirm('Laufende Runde beenden und neues Training starten?')) return;
     const input = document.querySelector('#limit');
     setLimit(input.value);
     const players = data.profiles.filter(p => data.selected.includes(p.id));
@@ -311,7 +321,7 @@ app.addEventListener('change', event => {
   if (field.dataset.select) {
     data.selected = data.selected.filter(id => id !== field.dataset.select);
     if (field.checked) data.selected.push(field.dataset.select);
-    app.querySelector('.start').disabled = !!data.game || !data.selected.length;
+    app.querySelector('.start').disabled = !data.selected.length;
   }
   if (field.id === 'limit') {
     setLimit(field.value);
@@ -346,8 +356,19 @@ if (data.game && !data.game.finishedAt && !turn(data.game)) persistResult();
 render();
 showStatus();
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js')
-    .then(() => navigator.serviceWorker.ready)
+  const workers = navigator.serviceWorker;
+  let controller = workers.controller;
+  workers.addEventListener('controllerchange', () => {
+    if (controller && workers.controller !== controller && !storageError) location.reload();
+    controller = workers.controller;
+  });
+  const registration = workers.register('./sw.js');
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine) {
+      registration.then(worker => worker.update()).catch(() => {});
+    }
+  });
+  registration.then(() => workers.ready)
     .then(() => { offlineReady = true; showStatus(); })
     .catch(() => { if (!storageError) status.textContent = 'Offline-Modus nicht verfügbar'; });
 }
