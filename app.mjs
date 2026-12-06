@@ -55,7 +55,7 @@ let listening=false,recognition=null,restart=null,wake=null,lastVoice=-1,lastVoi
 async function keepAwake(){try{if(listening&&!document.hidden&&!wake&&navigator.wakeLock)wake=await navigator.wakeLock.request('screen');}catch{}}
 function voiceSay(text){if(!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';speechSynthesis.speak(u);}
 function voiceTone(hit){try{if(!voiceAudio)return;const o=voiceAudio.createOscillator(),g=voiceAudio.createGain();o.frequency.value=hit?880:220;g.gain.value=.08;o.connect(g).connect(voiceAudio.destination);o.start();o.stop(voiceAudio.currentTime+.09);}catch{}}
-function voiceAction(cmd){const click=action=>{const b=document.querySelector('button[data-action="'+action+'"]:not(:disabled)');if(b){b.click();return true;}return false;};if(cmd===6)return screen==='setup'&&!data.game&&click('start');if(cmd===7)return screen==='game'&&click('setup');if(cmd===8)return screen==='setup'&&click('resume');if(screen!=='game'||!data.game)return false;const g=data.game,t=turn(g),p=g.players[t?.index??0],st=stats(p.shots,g.limit,g.mode);if(cmd===9){voiceSay(p.name+': '+st.hits+' Treffer aus '+p.shots.length+' Schüssen');return true;}if(cmd===10){voiceSay(t?Math.max(0,g.limit-p.shots.length)+' Pucks übrig':'Runde beendet');return true;}if(cmd===11)return click('next-series');if(cmd===12){if(!g.finishedAt){voiceSay('Bitte zuerst die Runde abschließen');return true;}if(confirm('Trainingsserie beenden?'))return click('end-series');return true;}if(cmd===13)return click('ready');if(cmd===14){const c=st.corners;voiceSay('Trefferquote '+st.rate+' Prozent. '+zones.map((z,i)=>z+' '+c[i]).join(', '));return true;}return false;}
+function voiceAction(cmd){const click=action=>{const b=document.querySelector('button[data-action="'+action+'"]:not(:disabled)');if(b){b.click();return true;}return false;};if(cmd===6)return screen==='setup'&&!data.game&&click('start');if(cmd===7)return screen==='game'&&click('setup');if(cmd===8)return screen==='setup'&&click('resume');if(screen!=='game'||!data.game)return false;const g=data.game,t=turn(g),p=g.players[t?.index??0],st=stats(p.shots,g.limit,g.mode);if(cmd===9){voiceSay(p.name+': '+st.hits+' Treffer aus '+p.shots.length+' Schüssen');return true;}if(cmd===10){voiceSay(t?Math.max(0,g.limit-p.shots.length)+' Pucks übrig':'Runde beendet');return true;}if(cmd===11)return click('next-series');if(cmd===12){if(!g.finishedAt){voiceSay('Bitte zuerst die Runde abschließen');return true;}if(confirm('Trainingsserie beenden?'))return click('end-series');return true;}if(cmd===13)return click('ready');if(cmd===14){const c=st.corners;const weak=c.indexOf(Math.min(...c));voiceSay('Trefferquote '+st.rate+' Prozent. '+zones.map((z,i)=>z+' '+c[i]).join(', ')+'. Trainingsvorschlag: '+zones[weak]+' gezielt üben.');return true;}return false;}
 function stopMic(message=''){listening=false;clearTimeout(restart);if(wake){wake.release().catch(()=>{});wake=null;}mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
 function startMic(){
  if(!listening)return;
@@ -170,7 +170,7 @@ function playTone(correct) {
 function announce(awards = []) {
   const game = data.game;
   const active = game && turn(game);
-  const target = active && !active.playoff && game.mode === 'target' && game.sequence[active.shots.length];
+  const target = active && !active.playoff && ['target','reaction'].includes(game.mode) && game.sequence[active.shots.length];
   speak(awards, Number.isInteger(target) ? english[target] : '');
 }
 function table(headers, rows) {
@@ -210,7 +210,7 @@ function renderSetup() {
   </section></div>`;
 }
 function dataRows(game) {
-  return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:game.mode==='classic'?stats(player.shots,game.limit).unique:score(game,player.shots)}));
+  return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:['classic','speed'].includes(game.mode)?stats(player.shots,game.limit).unique:score(game,player.shots)}));
 }
 function previousBest(player, game) {
   const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === 'record');
@@ -223,7 +223,7 @@ function seriesPanel() {
   const totals=seriesTotals(series,data.game);
   const completed=series.rounds.length;
   const final=series.ended || (series.limit && completed>=series.limit);
-  const leaders=totals.filter(p=>p.shots && (series.settings.mode==='classic'?p.wins===totals[0].wins&&p.fields===totals[0].fields&&p.shots===totals[0].shots:p.rate===totals[0].rate));
+  const leaders=totals.filter(p=>p.shots && (series.settings.mode==='classic'?p.wins===totals[0].wins&&p.fields===totals[0].fields&&p.shots===totals[0].shots:p.wins===totals[0].wins&&p.points===totals[0].points&&(series.settings.mode!=='speed'||p.time===totals[0].time)&&p.rate===totals[0].rate));
   return `<section class="panel"><h2>${final?'Serienergebnis':'Serienwertung'} · ${completed}/${series.limit||'∞'} Partien</h2>
   ${final && leaders.length?'<p class="gold">BEST SHOOTER: '+leaders.map(p=>escape(p.name)).join(' / ')+'</p>':''}
   ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Siege','Pkt.','Sniper'],totals.map(p=>[escape(p.name),p.shots,p.hits,p.misses,p.rate.toFixed(1)+'%',p.wins,p.points,p.snipers]))}</section>`;
@@ -284,7 +284,7 @@ function renderGame() {
 }
 function renderStatistics() {
   const settings = data.settings;
-  const comparable = data.history.filter(game => game.mode === settings.mode && game.limit === settings.limit && (!usesDifficulty(game.mode) || game.difficulty === settings.difficulty));
+  const comparable = data.history.filter(game => game.mode === settings.mode && (game.mode==='rapid'?game.duration===(settings.duration||60):game.limit === settings.limit) && (!usesDifficulty(game.mode) || game.difficulty === settings.difficulty));
   const totals = new Map(), ranking = new Map();
   for (const game of data.history) {
     for (const player of dataRows(game)) {
@@ -303,16 +303,16 @@ function renderStatistics() {
     for (const player of dataRows(game)) {
       const record = ranking.get(player.id);
       const rankScore=score(game,player.shots);
-      if (!record || rankScore > record.rankScore) ranking.set(player.id,{name:totals.get(player.id).name,score:player.score,rankScore,pucks:player.shots.length,date:game.finishedAt});
+      if (!record || rankScore > record.rankScore) ranking.set(player.id,{name:totals.get(player.id).name,score:player.score,rankScore,pucks:player.shots.length,time:player.fourAt?player.shots[player.fourAt-1].elapsed:null,date:game.finishedAt});
     }
   }
   const formatDate = date => new Date(date).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'});
   const rank = [...ranking.values()].sort((a,b) => b.rankScore - a.rankScore || a.date.localeCompare(b.date));
   app.innerHTML = `<h1>Statistik</h1><div class="statistics"><section class="panel"><h2>Bestenliste</h2>
   <p>${modes[settings.mode][0]}${formatDifficulty(settings)} · ${settings.limit} Pucks</p>
-  ${rank.length ? table(['Rang','Spieler','Rekord','Datum'],rank.map((entry,i) => [rank.findIndex(item => item.rankScore === rank[i].rankScore)+1,escape(entry.name),settings.mode==='classic'?entry.score+' Felder / '+entry.pucks+' Pucks':entry.score,formatDate(entry.date)])) : '<p class="muted">Für diese Einstellungen gibt es noch keine Ergebnisse.</p>'}
+  ${rank.length ? table(['Rang','Spieler','Rekord','Datum'],rank.map((entry,i) => [rank.findIndex(item => item.rankScore === rank[i].rankScore)+1,escape(entry.name),settings.mode==='speed'?entry.score+' Felder'+(entry.time!=null?' / '+(entry.time/1000).toFixed(2)+' s':''):settings.mode==='classic'?entry.score+' Felder / '+entry.pucks+' Pucks':entry.score,formatDate(entry.date)])) : '<p class="muted">Für diese Einstellungen gibt es noch keine Ergebnisse.</p>'}
   </section><section class="panel"><h2>Gesamtbilanz</h2>
-  ${totals.size ? table(['Spieler','Treffer / Pucks','Quote','Serie','Siege'],[...totals.values()].map(t => [escape(t.name),t.hits+' / '+t.shots,Math.round(100*t.hits/t.shots)+'%',t.best,t.wins])) : '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
+  ${totals.size ? table(['Spieler','Treffer / Pucks','Quote','Serie','Siege'],[...totals.values()].map(t => [escape(t.name),t.hits+' / '+t.shots,(t.shots?Math.round(100*t.hits/t.shots):0)+'%',t.best,t.wins])) : '<p class="muted">Noch keine abgeschlossenen Trainings.</p>'}
   ${[...totals.values()].map(t => `<details><summary>${escape(t.name)} · Eckentreffer und Auszeichnungen</summary><p>${t.corners.map((n,i) => zones[i] + ' ' + n).join(' · ')}</p><p class="gold">${Object.entries(t.awards).map(([name,n]) => name + ' × ' + n).join(' · ')}</p></details>`).join('')}
   </section><section class="panel"><h2>Verlauf</h2>
   ${data.history.slice().reverse().map(game => `<details><summary>${formatDate(game.finishedAt)} · ${modes[game.mode][0]}${formatDifficulty(game)} · ${game.limit} Pucks</summary>
@@ -320,7 +320,9 @@ function renderStatistics() {
   </section></div>`;
 }
 let autoNextTimer;
+let pausedAt=null;
 function render(action, details = {}) {
+  if(data.game&&['speed','rapid'].includes(data.game.mode)){if(screen!=='game')pausedAt??=Date.now();else if(pausedAt!==null){const p=data.game.players[turn(data.game)?.index];if(p?.startedAt)p.startedAt+=Date.now()-pausedAt;pausedAt=null;save();}}else pausedAt=null;
   clearTimeout(autoNextTimer);
   if(screen==='game' && data.game?.finishedAt && winners(data.game).length===1 && data.series && !data.series.ended && (!data.series.limit || data.series.rounds.length<data.series.limit)){
     const completedId=data.game.id;
@@ -401,7 +403,7 @@ const actions = {
     data.settings.alternating=!['classic','speed','rapid'].includes(data.settings.mode) && document.querySelector('#alternating').value==='shot';
     data.series=createSeries(data.settings,players);
     data.game=nextSeriesGame(data.series);
-    screen = 'game'; clearEffect(); save(); announce();
+    pausedAt=null;screen = 'game'; clearEffect(); save(); announce();
   },
   discard() {
     if (!data.game.finishedAt && !confirm('Laufende Runde verwerfen?')) return;
@@ -416,6 +418,7 @@ const actions = {
   shot({shot}) {
     const active = turn(data.game);
     if (!active || active.reveal) return;
+    if(data.game.mode==='rapid'&&!active.playoff&&Date.now()-data.game.players[active.index].startedAt>=data.game.duration*1000){data.game.players[active.index].timedOut=true;persistResult();return;}
     const zone = Number(shot);
     const awards = shoot(data.game,zone);
     lastShot = turn(data.game)?.index===active.index ? zone : -1;
