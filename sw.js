@@ -1,8 +1,8 @@
 const PREFIX = 'ms31-shooting-challenge:';
-const CACHE = PREFIX + '2.0.0';
+const CACHE = PREFIX + '2.1.0';
 const FILES = [
   './', './index.html', './style.css', './game.mjs', './app.mjs', './manifest.webmanifest',
-  './tv.html', './tv-display.js', './icon-180.png', './icon-192.png', './icon-512.png'
+  './speech.mjs', './tv.html', './tv-display.js', './icon-180.png', './icon-192.png', './icon-512.png'
 ];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(url => new Request(url, {cache:'reload'})))).then(() => self.skipWaiting()));

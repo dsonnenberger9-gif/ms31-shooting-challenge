@@ -1,3 +1,4 @@
+import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
   id, createGame, stats, score, winners, turn, shoot, undo, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
 
@@ -22,7 +23,7 @@ try {
 } catch {
   storageError = true;
 }
-const activeModes=['classic','target','speed'];
+const activeModes=['classic','target','speed','sniper'];
 if(!activeModes.includes(data.settings.mode))data.settings.mode='classic';
 let screen = data.game ? 'game' : 'setup';
 try {
@@ -39,54 +40,55 @@ let shotTimer;
 const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
 let tvRoom=null,tvBusy=false,tvDirty=false;
 try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
-function voiceCommand(raw){
- const t=raw.toLowerCase().replace(/[^a-zäöüß0-9 ]/g,' ').replace(/\s+/g,' ').trim();
- const shortcuts={'eins':0,'1':0,'zwei':1,'2':1,'drei':2,'3':2,'vier':3,'4':3,'null':4,'0':4,'start':6,'pause':7,'weiter':8,'spielstand':9,'wie viele noch':10,'nächste runde':11,'training beenden':12,'bereit':13,'auswertung':14};
- if(Object.prototype.hasOwnProperty.call(shortcuts,t))return shortcuts[t];
- if(/^(daneben|nein|fehlschuss|kein treffer|vorbei)$/.test(t))return 4;
- if(/^(zurück|korrektur|rückgängig)$/.test(t))return 5;
- const normalized=t.replace(/^(?:treffer|getroffen|schuss) /,'').replace(/\b(?:link|links|linx|linkes|lings)\b/g,'links').replace(/\b(?:obn|oben|obenrum)\b/g,'oben');
- if(/^(?:links oben|oben links|links oben getroffen|oben links getroffen|top left|eins|nummer eins)$/.test(normalized))return 0;
- const m=normalized.match(/^(?:treffer )?(oben links|links oben|oben rechts|rechts oben|unten links|links unten|unten rechts|rechts unten)$/);
- if(!m)return null;
- return (m[1].includes('unten')?2:0)+(m[1].includes('rechts')?1:0);
+const mic = document.querySelector('#mic');
+const micStatus = document.querySelector('#mic-status');
+let voiceAudio;
+function voiceSay(text) {
+  if (!window.speechSynthesis) return;
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'de-DE';
+  speechSynthesis.speak(utterance);
 }
-
-const SpeechInput=window.SpeechRecognition||window.webkitSpeechRecognition;
-let localSpeech=false;
-if(SpeechInput?.available)Promise.resolve(SpeechInput.available({langs:['de-DE'],processLocally:true})).then(v=>{localSpeech=v==='available';}).catch(()=>{});
-const mic=document.querySelector('#mic');mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');
-const micStatus=document.querySelector('#mic-status');micStatus.textContent=SpeechInput?'Mikrofon aus – zum Aktivieren antippen.':'Spracherkennung nicht verfügbar. Bitte Safari oder Chrome versuchen.';
-let listening=false,recognition=null,restart=null,wake=null,lastVoice=-1,lastVoiceAt=0,voiceAudio=null,failures=0;
-async function keepAwake(){try{if(listening&&!document.hidden&&!wake&&navigator.wakeLock)wake=await navigator.wakeLock.request('screen');}catch{}}
-function voiceSay(text){if(!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';speechSynthesis.speak(u);}
-function voiceTone(hit){try{if(!voiceAudio)return;const o=voiceAudio.createOscillator(),g=voiceAudio.createGain();o.frequency.value=hit?880:220;g.gain.value=.08;o.connect(g).connect(voiceAudio.destination);o.start();o.stop(voiceAudio.currentTime+.09);}catch{}}
+function voiceTone(hit) {
+  if (!voiceAudio) return;
+  const tone = voiceAudio.createOscillator(), gain = voiceAudio.createGain();
+  tone.frequency.value = hit ? 880 : 220;
+  gain.gain.value = .08;
+  tone.connect(gain).connect(voiceAudio.destination);
+  tone.start();
+  tone.stop(voiceAudio.currentTime + .09);
+}
 function voiceAction(cmd){const click=action=>{const b=document.querySelector('button[data-action="'+action+'"]:not(:disabled)');if(b){b.click();return true;}return false;};if(cmd===6)return screen==='setup'&&!data.game&&click('start');if(cmd===7)return screen==='game'&&click('setup');if(cmd===8)return screen==='setup'&&click('resume');if(screen!=='game'||!data.game)return false;const g=data.game,t=turn(g),p=g.players[t?.index??0],st=stats(p.shots,g.limit,g.mode);if(cmd===9){voiceSay(p.name+': '+st.hits+' Treffer aus '+p.shots.length+' Schüssen');return true;}if(cmd===10){voiceSay(t?Math.max(0,g.limit-p.shots.length)+' Pucks übrig':'Runde beendet');return true;}if(cmd===11)return click('next-series');if(cmd===12){if(!g.finishedAt){voiceSay('Bitte zuerst die Runde abschließen');return true;}if(confirm('Trainingsserie beenden?'))return click('end-series');return true;}if(cmd===13)return click('ready');if(cmd===14){const c=st.corners;const weak=c.indexOf(Math.min(...c));voiceSay('Trefferquote '+st.rate+' Prozent. '+zones.map((z,i)=>z+' '+c[i]).join(', ')+'. Trainingsvorschlag: '+zones[weak]+' gezielt üben.');return true;}return false;}
-function stopMic(message=''){listening=false;clearTimeout(restart);if(wake){wake.release().catch(()=>{});wake=null;}mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
-function startMic(){
- if(!listening)return;
- const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';if(localSpeech&&'processLocally' in rec)rec.processLocally=true;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=2;const committed=new Set();let pending=null;let pendingTimer=null;let speechEnded=false;let speechEndAt=0;
- const cancelPending=()=>{clearTimeout(pendingTimer);pending=null;};
- rec.onspeechstart=()=>{speechEnded=false;speechEndAt=0;cancelPending();};
- rec.onspeechend=()=>{speechEnded=true;speechEndAt=performance.now();if(pending)queuePending();};
- function queuePending(){clearTimeout(pendingTimer);if(!pending||!speechEnded)return;pendingTimer=setTimeout(()=>{if(pending&&recognition===rec&&listening){const p=pending;cancelPending();accept(p.i,p.cmd,p.raw);}},60);}
- function accept(i,cmd,raw){if(committed.has(i)||recognition!==rec||!listening||document.querySelector('dialog[open]')||window.speechSynthesis?.speaking)return; if(cmd>=6){if(voiceAction(cmd)){committed.add(i);micStatus.textContent='Erfasst: '+raw;}return;}if(screen!=='game'||!data.game)return;const b=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(!b)return;committed.add(i);b.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw+(speechEndAt?' · '+Math.round(performance.now()-speechEndAt)+' ms nach Sprachende':' · Direktbuchung');}
-rec.onstart=()=>{micStatus.textContent='Spracherkennung gestartet';};rec.onaudiostart=()=>{micStatus.textContent=localSpeech?'Mikrofon aktiv · lokale Erkennung':'Mikrofon aktiv · Browser-Erkennung';};
- rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(committed.has(i))continue;const result=e.results[i];const raw=result[0].transcript;const primary=voiceCommand(raw);let cmd=primary;
- if(result.isFinal&&cmd===null){const alternatives=Array.from(result).slice(1).map(a=>voiceCommand(a.transcript)).filter(v=>v!==null);if(alternatives.length&&alternatives.every(v=>v===alternatives[0]))cmd=alternatives[0];}
- if(result.isFinal){cancelPending();failures=0;if(cmd!==null)accept(i,cmd,raw);else micStatus.textContent='Nicht erkannt: '+raw;continue;}
- if(cmd!==null&&cmd>=0&&cmd<=4){
- const short=/^(eins|zwei|drei|vier|null|[0-4])$/i.test(raw.trim().replace(/[.!?]$/,''));
- if(short){cancelPending();accept(i,cmd,raw);continue;}
- pending={i,cmd,raw};queuePending();
- }else cancelPending();
- }};
- rec.onerror=e=>{if(recognition!==rec)return;if(localSpeech&&['language-not-supported','network','service-not-allowed'].includes(e.error)){localSpeech=false;return;}if(e.error==='network'&&++failures<3){micStatus.textContent='Verbindung wird erneut versucht';return;}if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
- rec.onend=()=>{cancelPending();if(recognition===rec&&listening)restart=setTimeout(startMic,failures?1000:40);};
- try{rec.start()}catch{stopMic('Spracherkennung konnte nicht starten');}
-}
-mic.onclick=()=>{if(listening){stopMic();return;}if(!SpeechInput){micStatus.textContent='Spracherkennung in diesem Browser nicht verfügbar';return;}listening=true;failures=0;try{const A=window.AudioContext||window.webkitAudioContext;if(A){voiceAudio??=new A();voiceAudio.resume().catch(()=>{});}}catch{}keepAwake();mic.textContent='🎙 Sprache an';mic.setAttribute('aria-pressed','true');micStatus.textContent='Bereit: eins, zwei, drei, vier, null oder Trefferposition';startMic();};
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&listening)stopMic('Spracherkennung pausiert');});
+const speech = createSpeechInput({
+  onStatus: message => { micStatus.textContent = message; },
+  onToggle: active => {
+    mic.textContent = active ? '🎙 Sprache an' : '🎙 Sprache starten';
+    mic.setAttribute('aria-pressed', String(active));
+  },
+  onCommand: command => {
+    if (document.querySelector('dialog[open]') || window.speechSynthesis?.speaking) return false;
+    if (command >= 6) return voiceAction(command);
+    if (screen !== 'game' || !data.game) return false;
+    const active = turn(data.game);
+    if (!active || active.reveal) return false;
+    if (command === 5 && !data.game.players.some(player => player.shots.length)) return false;
+    dispatch(command === 5 ? 'undo' : 'shot', {shot:String(command)});
+    if (command < 5 && !data.settings.sound) voiceTone(command < 4);
+    return true;
+  }
+});
+mic.onclick = () => {
+  if (!speech.active) {
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (Audio) {
+        voiceAudio ??= new Audio();
+        voiceAudio.resume().catch(() => {});
+      }
+    } catch {}
+  }
+  speech.toggle();
+};
 
 const tvButton=document.createElement('button');
 tvButton.textContent=tvRoom?'▣ TV / Cast · Wiederverbinden':'▣ TV / Cast';
@@ -144,7 +146,15 @@ setInterval(()=>{if(tvRoom)tvPublish();},10000);
 window.addEventListener('online',tvPublish);
 if(tvRoom)queueMicrotask(tvPublish);
 let tvSaveTimer;
+let pendingSave;
+function saveSoon() {
+  clearTimeout(pendingSave);
+  pendingSave = setTimeout(save,80);
+}
+window.addEventListener('pagehide', () => { if (pendingSave !== undefined) save(); });
 function save() {
+  clearTimeout(pendingSave);
+  pendingSave = undefined;
   clearTimeout(tvSaveTimer);tvSaveTimer=setTimeout(tvPublish,80);
   try {
     localStorage.setItem(key, JSON.stringify(data));
@@ -189,7 +199,7 @@ function announce(awards = []) {
   const game = data.game;
   const active = game && turn(game);
   const target = active && !active.playoff && ['target','reaction'].includes(game.mode) && game.sequence[active.shots.length];
-  speak(listening?[]:awards, Number.isInteger(target) ? english[target] : '');
+  speak(speech.active?[]:awards, Number.isInteger(target) ? english[target] : '');
 }
 function table(headers, rows) {
   return `<div class="table-wrap"><table><thead><tr>${headers.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead>
@@ -242,9 +252,36 @@ function seriesPanel() {
   const completed=series.rounds.length;
   const final=series.ended || (series.limit && completed>=series.limit);
   const leaders=totals.filter(p=>p.shots && (series.settings.mode==='classic'?p.wins===totals[0].wins&&p.fields===totals[0].fields&&p.shots===totals[0].shots:p.wins===totals[0].wins&&p.points===totals[0].points&&(series.settings.mode!=='speed'||p.time===totals[0].time)&&p.rate===totals[0].rate));
-  return `<section class="panel"><h2>${final?'Serienergebnis':'Serienwertung'} · ${completed}/${series.limit||'∞'} Partien</h2>
+  return `<section class="panel series-summary"><h2>${final?'Serienergebnis':'Serienwertung'} · ${completed}/${series.limit||'∞'} Partien</h2>
   ${final && leaders.length?'<p class="gold">BEST SHOOTER: '+leaders.map(p=>escape(p.name)).join(' / ')+'</p>':''}
   ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Siege','Pkt.','Sniper'],totals.map(p=>[escape(p.name),p.shots,p.hits,p.misses,p.rate.toFixed(1)+'%',p.wins,p.points,p.snipers]))}</section>`;
+}
+function updateGameView(markup) {
+  const view = document.createElement('template');
+  view.innerHTML = markup;
+  if (!app.querySelector('#goal-slot')) {
+    app.replaceChildren(view.content);
+    return;
+  }
+  // Keep the rink, live regions, clock and physical controls mounted between shots.
+  const currentRink = app.querySelector('.rink');
+  const nextRink = view.content.querySelector('.rink');
+  currentRink.querySelector('.instruction').textContent = nextRink.querySelector('.instruction').textContent;
+  const memory = currentRink.querySelector('.memory');
+  const nextMemory = nextRink.querySelector('.memory');
+  if (memory && !nextMemory) memory.remove();
+  else if (memory && nextMemory && memory.outerHTML !== nextMemory.outerHTML) memory.replaceWith(nextMemory);
+  else if (!memory && nextMemory) currentRink.querySelector('.instruction').after(nextMemory);
+  for (const selector of ['.game-heading','.game-actions','.scoreboard']) {
+    const current = app.querySelector(selector);
+    const next = view.content.querySelector(selector);
+    if (current.outerHTML !== next.outerHTML) current.replaceWith(next);
+  }
+  const currentSeries = app.querySelector('.series-summary');
+  const nextSeries = view.content.querySelector('.series-summary');
+  if (currentSeries && nextSeries && currentSeries.outerHTML !== nextSeries.outerHTML) currentSeries.replaceWith(nextSeries);
+  else if (currentSeries && !nextSeries) currentSeries.remove();
+  else if (!currentSeries && nextSeries) app.append(nextSeries);
 }
 function renderGame() {
   const game = data.game;
@@ -258,9 +295,12 @@ function renderGame() {
   const target = current && !current.playoff && ['target','reaction'].includes(game.mode) ? game.sequence[shots.length] : -1;
   const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
   const best = game.mode === 'record' ? previousBest(player,game) : null;
-  let instruction = game.mode==='classic'?'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.':'Getroffene Platte oder Daneben antippen.';
+  let instruction = 'Getroffene Platte oder Daneben antippen.';
+  if (game.mode === 'classic') instruction = game.alternating
+    ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
+    : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
   if (game.mode === 'sniper') {
-    const times = rows.slice(0,index).map(entry => entry.fourAt).filter(Boolean);
+    const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
     instruction = times.length
       ? 'Bestmarke: ' + Math.min(...times) + ' Pucks für vier Ecken.'
       : 'Triff alle vier Ecken. Mit der vierten Ecke endet dein Zug.';
@@ -269,7 +309,7 @@ function renderGame() {
   if (current?.reveal) instruction = 'Zielreihenfolge einprägen und dann auf Bereit tippen.';
   else if (game.mode === 'memory') instruction = 'Ziele in der gemerkten Reihenfolge treffen.';
   if (target >= 0) instruction = 'Nächstes Ziel · ' + (game.difficulty === 'hard' ? 'Präge dir die aufleuchtende Ecke ein.' : zones[target]);
-  app.innerHTML = `<div class="game-heading"><div><p class="eyebrow">${modes[game.mode][0]}${formatDifficulty(game)}</p>
+  const markup = `<div class="game-heading"><div><p class="eyebrow">${modes[game.mode][0]}${formatDifficulty(game)}</p>
     <h1>${escape(current ? player.name : result)}</h1></div>
     ${current ? `<span class="turn-count">${index + 1} / ${game.players.length}</span>` : ''}</div>
     <div class="game-grid"><section class="rink" aria-label="Schusserfassung"><p class="instruction" aria-live="polite">${current ? instruction : 'Die Runde wurde lokal gespeichert.'}</p>
@@ -287,7 +327,9 @@ function renderGame() {
     <div class="puck-strip" aria-label="Schussfolge">${Array.from({length:game.limit},(_,j) => `<span title="Puck ${j+1}: ${shots[j] ? (shots[j].correct ? 'Punkt' : 'Ohne Punkt') : 'Offen'}" class="${shots[j] ? (shots[j].correct ? 'good' : 'bad') : ''}"></span>`).join('')}</div>
     ${!current ? rows.map(entry => entry.awards.length ? `<p class="gold"><strong>${escape(entry.name)}</strong> · ${entry.awards.join(' · ')}</p>` : '').join('') : ''}
     </section></div>${seriesPanel()}`;
-  app.querySelector('#goal-slot').append(goal);
+  updateGameView(markup);
+  const slot = app.querySelector('#goal-slot');
+  if (goal.parentNode !== slot) slot.append(goal);
   const buttons = goal.querySelectorAll('button');
   buttons.forEach((button,z) => {
     button.disabled = !current || !!current.reveal;
@@ -297,7 +339,8 @@ function renderGame() {
     button.setAttribute('aria-label', zones[z] + (z === target ? ', Ziel' : '') + ', ' + player.corners[z] + ' Treffer');
     button.classList.toggle('marked', z === target);
     button.classList.toggle('brief', game.difficulty === 'hard' && z === target);
-    button.innerHTML = `<span>${player.corners[z]}</span><small style="position:absolute;bottom:4px;right:5px;font-size:12px;opacity:.75">${z+1}</small>`;
+    if (!button.firstElementChild) button.innerHTML = `<span></span><small class="voice-number">${z+1}</small>`;
+    button.firstElementChild.textContent = player.corners[z];
   });
 }
 function renderStatistics() {
@@ -365,7 +408,7 @@ function render(action, details = {}) {
     matching?.focus({preventScroll:true});
   }
 }
-function persistResult() {
+function persistResult(deferred = false) {
   const game = data.game;
   data.history = data.history.filter(previous => previous.id !== game.id);
   if (!turn(game)) {
@@ -377,7 +420,8 @@ function persistResult() {
     if(game.finishedAt)data.series.rounds.push(JSON.parse(JSON.stringify(game)));
     else data.series.ended=false;
   }
-  save();
+  if (deferred) saveSoon();
+  else save();
 }
 function clearEffect() {
   clearTimeout(effects);
@@ -418,7 +462,7 @@ const actions = {
     data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(document.querySelector('#rounds').value)||0)));
     data.settings.duration=Number(document.querySelector('#duration')?.value||60);
     if(data.settings.mode==='rapid')data.settings.limit=100;
-    data.settings.alternating=!['classic','speed','rapid'].includes(data.settings.mode) && document.querySelector('#alternating').value==='shot';
+    data.settings.alternating=document.querySelector('#alternating').value==='shot';
     data.series=createSeries(data.settings,players);
     data.game=nextSeriesGame(data.series);
     pausedAt=null;screen = 'game'; clearEffect(); save(); announce();
@@ -450,11 +494,15 @@ const actions = {
       goal.querySelectorAll('.last-hit,.last-miss').forEach(button => button.classList.remove('last-hit','last-miss'));
     },380);
     playTone(zone < 4);
-    persistResult();
+    persistResult(true);
     if (awards.length) {
       clearEffect();
-      goal.querySelector('.award').textContent = awards.join(' · ');
-      if (awards.includes('YOU ARE A SNIPER!')&&!listening) goal.classList.add('celebrate');
+      const following = turn(data.game);
+      const handoff = following && following.index !== active.index
+        ? ' · Jetzt dran: ' + data.game.players[following.index].name
+        : '';
+      goal.querySelector('.award').textContent = awards.join(' · ') + handoff;
+      if (awards.includes('YOU ARE A SNIPER!')&&!speech.active) goal.classList.add('celebrate');
       navigator.vibrate?.(60);
       effects = setTimeout(clearEffect,2100);
     }
@@ -472,11 +520,14 @@ document.addEventListener('click', event => {
   const button = event.target.closest('button[data-action]');
   if (!button || button.disabled) return;
   const {action,...details} = button.dataset;
+  dispatch(action,details);
+});
+function dispatch(action,details) {
   actions[action]?.(details);
   render(action,details);
   if (action === 'edit') document.querySelector('#player-name')?.focus();
   if (action === 'ready') goal.querySelector('button')?.focus();
-});
+}
 app.addEventListener('change', event => {
   const field = event.target;
   if (field.dataset.select) {
@@ -524,14 +575,14 @@ setInterval(()=>{
  const p=g.players[t.index];p.startedAt??=Date.now();
  const elapsed=Math.max(0,Date.now()-p.startedAt),clock=document.querySelector('#training-clock');
  if(clock)clock.textContent=g.mode==='rapid'?'Noch '+Math.max(0,Math.ceil(g.duration-elapsed/1000))+' Sekunden':(elapsed/1000).toFixed(1)+' Sekunden';
- if(g.mode==='rapid'&&elapsed>=g.duration*1000){p.timedOut=true;persistResult();render();if(listening&&g.finishedAt)voiceSay(dataRows(g).map(p=>p.name+': '+p.hits+' Treffer').join('. '));}
+ if(g.mode==='rapid'&&elapsed>=g.duration*1000){p.timedOut=true;persistResult();render();if(speech.active&&g.finishedAt)voiceSay(dataRows(g).map(p=>p.name+': '+p.hits+' Treffer').join('. '));}
 },100);
 showStatus();
 if ('serviceWorker' in navigator) {
   const workers = navigator.serviceWorker;
   let controller = workers.controller;
   workers.addEventListener('controllerchange', () => {
-    if (controller && workers.controller !== controller && !storageError) location.reload();
+    if (controller && workers.controller !== controller && !storageError && !speech.active) location.reload();
     controller = workers.controller;
   });
   const registration = workers.register('./sw.js',{updateViaCache:'none'});
