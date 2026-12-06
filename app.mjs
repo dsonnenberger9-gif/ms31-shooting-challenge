@@ -38,7 +38,9 @@ const tvServer='https://ms31-tv.dsonnenberger9.workers.dev';
 let tvRoom=null,tvBusy=false,tvDirty=false;
 try { tvRoom=JSON.parse(sessionStorage.getItem(key+':tv')); } catch {}
 function voiceCommand(raw){
- const t=raw.toLowerCase().replace(/[^a-zäöüß ]/g,' ').replace(/\s+/g,' ').trim();
+ const t=raw.toLowerCase().replace(/[^a-zäöüß0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+ const shortcuts={'eins':0,'1':0,'zwei':1,'2':1,'drei':2,'3':2,'vier':3,'4':3,'null':4,'0':4,'start':6,'pause':7,'weiter':8,'spielstand':9,'wie viele noch':10,'nächste runde':11,'training beenden':12,'bereit':13,'auswertung':14};
+ if(Object.prototype.hasOwnProperty.call(shortcuts,t))return shortcuts[t];
  if(/^(daneben|nein|fehlschuss|kein treffer|vorbei)$/.test(t))return 4;
  if(/^(zurück|korrektur|rückgängig)$/.test(t))return 5;
  const m=t.match(/^(?:treffer )?(oben links|links oben|oben rechts|rechts oben|unten links|links unten|unten rechts|rechts unten)$/);
@@ -49,17 +51,24 @@ function voiceCommand(raw){
 const SpeechInput=window.SpeechRecognition||window.webkitSpeechRecognition;
 const mic=document.querySelector('#mic');mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');
 const micStatus=document.querySelector('#mic-status');micStatus.textContent=SpeechInput?'Mikrofon aus – zum Aktivieren antippen.':'Spracherkennung nicht verfügbar. Bitte Safari oder Chrome versuchen.';
-let listening=false,recognition=null,restart=null;
-function stopMic(message=''){listening=false;clearTimeout(restart);mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
+let listening=false,recognition=null,restart=null,wake=null,lastVoice=-1,lastVoiceAt=0,voiceAudio=null,failures=0;
+async function keepAwake(){try{if(listening&&!document.hidden&&!wake&&navigator.wakeLock)wake=await navigator.wakeLock.request('screen');}catch{}}
+function voiceSay(text){if(!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';speechSynthesis.speak(u);}
+function voiceTone(hit){try{if(!voiceAudio)return;const o=voiceAudio.createOscillator(),g=voiceAudio.createGain();o.frequency.value=hit?880:220;g.gain.value=.08;o.connect(g).connect(voiceAudio.destination);o.start();o.stop(voiceAudio.currentTime+.09);}catch{}}
+function voiceAction(cmd){const click=action=>{const b=document.querySelector('button[data-action="'+action+'"]:not(:disabled)');if(b){b.click();return true;}return false;};if(cmd===6)return screen==='setup'&&!data.game&&click('start');if(cmd===7)return screen==='game'&&click('setup');if(cmd===8)return screen==='setup'&&click('resume');if(screen!=='game'||!data.game)return false;const g=data.game,t=turn(g),p=g.players[t?.index??0],st=stats(p.shots,g.limit,g.mode);if(cmd===9){voiceSay(p.name+': '+st.hits+' Treffer aus '+p.shots.length+' Schüssen');return true;}if(cmd===10){voiceSay(t?Math.max(0,g.limit-p.shots.length)+' Pucks übrig':'Runde beendet');return true;}if(cmd===11)return click('next-series');if(cmd===12){if(!g.finishedAt){voiceSay('Bitte zuerst die Runde abschließen');return true;}if(confirm('Trainingsserie beenden?'))return click('end-series');return true;}if(cmd===13)return click('ready');if(cmd===14){const c=st.corners;voiceSay('Trefferquote '+st.rate+' Prozent. '+zones.map((z,i)=>z+' '+c[i]).join(', '));return true;}return false;}
+function stopMic(message=''){listening=false;clearTimeout(restart);if(wake){wake.release().catch(()=>{});wake=null;}mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
 function startMic(){
  if(!listening)return;
- const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=false;
- rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;const raw=e.results[i][0].transcript;const cmd=voiceCommand(raw);if(screen!=='game'||!data.game||document.querySelector('dialog[open]'))continue;if(window.speechSynthesis?.speaking)continue;if(cmd===null){micStatus.textContent='Nicht erkannt: '+raw;continue;}const button=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(button){button.click();micStatus.textContent='Erfasst: '+raw;}else micStatus.textContent='Derzeit kein Schuss möglich';break;}};
- rec.onerror=e=>{if(recognition!==rec)return;if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
- rec.onend=()=>{if(recognition===rec&&listening)restart=setTimeout(startMic,350);};
+ const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=false;rec.maxAlternatives=1;rec.onstart=()=>{failures=0;};
+ rec.onresult=e=>{if(!listening||recognition!==rec)return;for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;const raw=e.results[i][0].transcript;const cmd=voiceCommand(raw);if(document.querySelector('dialog[open]'))continue;if(window.speechSynthesis?.speaking)continue;if(cmd===null){micStatus.textContent='Nicht erkannt: '+raw;continue;}if(cmd===lastVoice&&Date.now()-lastVoiceAt<450)continue;
+ if(cmd>=6){if(voiceAction(cmd)){lastVoice=cmd;lastVoiceAt=Date.now();micStatus.textContent='Erfasst: '+raw;}break;}
+ if(screen!=='game'||!data.game)continue;
+ const button=cmd===5?document.querySelector('button[data-action="undo"]:not(:disabled)'):document.querySelector('button[data-action="shot"][data-shot="'+cmd+'"]:not(:disabled)');if(button){lastVoice=cmd;lastVoiceAt=Date.now();button.click();if(cmd<5&&!data.settings.sound)voiceTone(cmd<4);micStatus.textContent='Erfasst: '+raw;}else micStatus.textContent='Derzeit kein Schuss möglich';break;}};
+ rec.onerror=e=>{if(recognition!==rec)return;if(e.error==='network'&&++failures<3){micStatus.textContent='Verbindung wird erneut versucht';return;}if(!['no-speech','aborted'].includes(e.error))stopMic('Mikrofon: '+e.error);};
+ rec.onend=()=>{if(recognition===rec&&listening)restart=setTimeout(startMic,failures?1000:180);};
  try{rec.start()}catch{stopMic('Spracherkennung konnte nicht starten');}
 }
-mic.onclick=()=>{if(listening){stopMic();return;}if(!SpeechInput){micStatus.textContent='Spracherkennung in diesem Browser nicht verfügbar';return;}listening=true;mic.textContent='🎙 Sprache an';mic.setAttribute('aria-pressed','true');micStatus.textContent='Bereit: Treffer oben rechts oder daneben';startMic();};
+mic.onclick=()=>{if(listening){stopMic();return;}if(!SpeechInput){micStatus.textContent='Spracherkennung in diesem Browser nicht verfügbar';return;}listening=true;failures=0;try{const A=window.AudioContext||window.webkitAudioContext;if(A){voiceAudio??=new A();voiceAudio.resume().catch(()=>{});}}catch{}keepAwake();mic.textContent='🎙 Sprache an';mic.setAttribute('aria-pressed','true');micStatus.textContent='Bereit: eins, zwei, drei, vier, null oder Trefferposition';startMic();};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&listening)stopMic('Spracherkennung pausiert');});
 
 const tvButton=document.createElement('button');
