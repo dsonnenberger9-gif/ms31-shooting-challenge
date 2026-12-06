@@ -2,6 +2,9 @@ export const zones = ['Oben links', 'Oben rechts', 'Unten links', 'Unten rechts'
 export const english = ['Top left', 'Top right', 'Bottom left', 'Bottom right'];
 export const arrows = ['↖', '↗', '↙', '↘'];
 export const modes = {
+  speed: ['Speed Challenge','Vier Ecken in möglichst kurzer Zeit bestätigen.'],
+  rapid: ['Rapid Fire','Möglichst viele Treffer innerhalb der Zeit.'],
+  reaction: ['Reaction Challenge','Zufällig angesagte Ecke treffen.'],
   classic: ['Classic Duel', 'Triff vier verschiedene Platten mit möglichst wenigen Pucks.'],
   target: ['Target Challenge', 'Nur die goldene Zielplatte bringt einen Punkt.'],
   sniper: ['Sniper Challenge', 'Triff alle vier Ecken mit möglichst wenigen Pucks. Mit der vierten Ecke endet dein Zug.'],
@@ -10,7 +13,7 @@ export const modes = {
   record: ['Beat Your Record', 'Überbiete deinen Trefferrekord bei gleicher Puckanzahl.']
 };
 export const difficultyLabels = {easy:'Leicht', normal:'Normal', hard:'Schwer'};
-export const usesDifficulty = mode => mode === 'target' || mode === 'memory';
+export const usesDifficulty = mode => mode === 'target' || mode === 'memory' || mode === 'reaction';
 export const formatDifficulty = game => usesDifficulty(game.mode) ? ' · ' + difficultyLabels[game.difficulty] : '';
 export const id = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
 export function createGame(settings, players, random = Math.random) {
@@ -21,7 +24,7 @@ export function createGame(settings, players, random = Math.random) {
     sequence.push(pool[Math.floor(random() * pool.length)]);
   }
   return {
-    id:id(), mode, limit, difficulty, sequence, alternating:settings.alternating === true, shotOrder:[],
+    id:id(), mode, limit, difficulty, sequence, duration:settings.duration||60, alternating:settings.alternating === true, shotOrder:[],
     players:players.map(({id,name}) => ({id,name,shots:[],revealed:[]})),
     tiebreak:[], finishedAt:null
   };
@@ -53,14 +56,16 @@ export function stats(shots, limit, mode) {
 }
 export function score(game, shots) {
   const s = stats(shots, game.limit);
+  if (game.mode === 'speed') return s.unique*1000000000-(s.fourAt?(shots[s.fourAt-1].elapsed||0):shots.length);
+  if (game.mode === 'rapid') return s.hits;
   if (game.mode === 'classic') return s.unique * (game.limit + 1) - shots.length;
   if (game.mode === 'sniper') return s.fourAt ? game.limit + 5 - s.fourAt : s.unique;
   if (game.mode === 'streak') return s.best;
   return s.points;
 }
 function turnComplete(game, player) {
-  return player.shots.length >= game.limit ||
-    (['classic','sniper'].includes(game.mode) && stats(player.shots, game.limit).fourAt > 0);
+  return !!player.timedOut || player.shots.length >= game.limit ||
+    (['classic','sniper','speed'].includes(game.mode) && stats(player.shots, game.limit).fourAt > 0);
 }
 export function winners(game) {
   if (game.players.some(player => !turnComplete(game, player))) return [];
@@ -97,7 +102,7 @@ export function shoot(game, zone) {
   }
   const old = stats(active.shots, game.limit, game.mode).awards;
   const correct = zone < 4 && (!usesDifficulty(game.mode) || game.sequence[active.shots.length] === zone);
-  active.shots.push({zone,correct});
+  active.shots.push({zone,correct,elapsed:Math.max(0,Date.now()-(game.players[active.index].startedAt||Date.now()))});
   (game.shotOrder ??= []).push(active.index);
   return stats(active.shots, game.limit, game.mode).awards.filter(award => !old.includes(award));
 }
