@@ -109,7 +109,7 @@ function renderSetup() {
   </section></div>`;
 }
 function dataRows(game) {
-  return game.players.map(player => ({...player,...stats(player.shots, game.limit),score:score(game,player.shots)}));
+  return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:score(game,player.shots)}));
 }
 function previousBest(player, game) {
   const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === 'record');
@@ -128,6 +128,12 @@ function renderGame() {
   const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
   const best = game.mode === 'record' ? previousBest(player,game) : null;
   let instruction = 'Getroffene Platte oder Daneben antippen.';
+  if (game.mode === 'sniper') {
+    const times = rows.slice(0,index).map(entry => entry.fourAt).filter(Boolean);
+    instruction = times.length
+      ? 'Bestmarke: ' + Math.min(...times) + ' Pucks für vier Ecken.'
+      : 'Triff alle vier Ecken. Mit der vierten Ecke endet dein Zug.';
+  }
   if (current?.playoff) instruction = 'Stechen · Ein Puck pro Spieler. Jede Platte zählt.';
   if (current?.reveal) instruction = 'Zielreihenfolge einprägen und dann auf Bereit tippen.';
   else if (game.mode === 'memory') instruction = 'Ziele in der gemerkten Reihenfolge treffen.';
@@ -142,7 +148,7 @@ function renderGame() {
     ${!current && leaders.length > 1 ? '<button class="primary" data-action="playoff">Stechen starten</button>' : ''}
     ${!current ? '<button data-action="new">Neue Runde</button>' : '<button data-action="setup">Training pausieren</button>'}</div></section>
     <section class="panel scoreboard"><h2>Live-Tabelle</h2><div class="metrics">
-      <div><strong>${current?.playoff ? 1 : game.limit - shots.length}</strong><span>Pucks übrig</span></div>
+      <div><strong>${current?.playoff ? 1 : current ? game.limit - shots.length : 0}</strong><span>Pucks übrig</span></div>
       <div><strong>${player.hits}</strong><span>Treffer</span></div><div><strong>${player.rate}%</strong><span>Quote</span></div></div>
     ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',entry.score]))}
     ${game.tiebreak.length ? '<h3>Stechen</h3>' + table(['Runde','Treffer','Daneben'],game.tiebreak.map((round,i) => [i+1,...[true,false].map(hit => round.players.filter((_,k) => round.shots[k] !== undefined && (round.shots[k] < 4) === hit).map(j => escape(rows[j].name)).join(', ') || '–')])) : ''}
@@ -172,7 +178,7 @@ function renderStatistics() {
       const currentName = data.profiles.find(p => p.id === player.id)?.name ?? player.name;
       const total = totals.get(player.id) ?? {name:currentName,hits:0,shots:0,best:0,wins:0,corners:[0,0,0,0],awards:{}};
       total.hits += player.hits;
-      total.shots += game.limit;
+      total.shots += player.shots.length;
       total.best = Math.max(total.best,player.best);
       if (game.players.length > 1 && winners(game).length === 1 && game.players[winners(game)[0]].id === player.id) total.wins++;
       player.corners.forEach((count,i) => total.corners[i] += count);
@@ -336,6 +342,7 @@ app.addEventListener('submit', event => {
   edit = ''; message = ''; save(); render();
   document.querySelector('#player-name').focus({preventScroll:true});
 });
+if (data.game && !data.game.finishedAt && !turn(data.game)) persistResult();
 render();
 showStatus();
 if ('serviceWorker' in navigator) {

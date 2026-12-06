@@ -4,7 +4,7 @@ export const arrows = ['↖', '↗', '↙', '↘'];
 export const modes = {
   classic: ['Classic Duel', 'Jede getroffene Platte bringt einen Punkt.'],
   target: ['Target Challenge', 'Nur die goldene Zielplatte bringt einen Punkt.'],
-  sniper: ['Sniper Challenge', 'Triff alle vier Ecken mit möglichst wenigen Pucks.'],
+  sniper: ['Sniper Challenge', 'Triff alle vier Ecken mit möglichst wenigen Pucks. Mit der vierten Ecke endet dein Zug.'],
   memory: ['Memory Shot', 'Präge dir die Reihenfolge ein und triff die Platten aus dem Kopf.'],
   streak: ['Hot Streak', 'Schaffe möglichst viele Treffer in Folge.'],
   record: ['Beat Your Record', 'Überbiete deinen Trefferrekord bei gleicher Puckanzahl.']
@@ -26,7 +26,7 @@ export function createGame(settings, players, random = Math.random) {
     tiebreak:[], finishedAt:null
   };
 }
-export function stats(shots, limit) {
+export function stats(shots, limit, mode) {
   const corners = [0,0,0,0];
   let misses = 0, points = 0, run = 0, best = 0, fourAt = 0, unique = 0, perfectSniper = false;
   shots.forEach(({zone, correct}, index) => {
@@ -48,7 +48,7 @@ export function stats(shots, limit) {
   if (fourAt) awards.push('YOU ARE A SNIPER!');
   if (perfectSniper) awards.push('PERFECT SNIPER!');
   if (best >= 4) awards.push('YOU ARE ON FIRE!');
-  if (hits === limit) awards.push('PERFECT ROUND!');
+  if (misses === 0 && (hits === limit || (mode === 'sniper' && fourAt))) awards.push('PERFECT ROUND!');
   return {corners,hits,misses,points,unique,best,fourAt,rate:shots.length ? Math.round(100 * hits / shots.length) : 0,awards};
 }
 export function score(game, shots) {
@@ -57,8 +57,12 @@ export function score(game, shots) {
   if (game.mode === 'streak') return s.best;
   return s.points;
 }
+function turnComplete(game, player) {
+  return player.shots.length >= game.limit ||
+    (game.mode === 'sniper' && stats(player.shots, game.limit).fourAt > 0);
+}
 export function winners(game) {
-  if (game.players.some(player => player.shots.length < game.limit)) return [];
+  if (game.players.some(player => !turnComplete(game, player))) return [];
   const scores = game.players.map(player => score(game, player.shots));
   let leaders = scores.map((value, i) => value === Math.max(...scores) ? i : -1).filter(i => i !== -1);
   for (const round of game.tiebreak) {
@@ -73,7 +77,7 @@ export function turn(game) {
   if (playoff && playoff.shots.length < playoff.players.length) {
     return {index:playoff.players[playoff.shots.length], playoff, shots:[]};
   }
-  const index = game.players.findIndex(player => player.shots.length < game.limit);
+  const index = game.players.findIndex(player => !turnComplete(game, player));
   if (index < 0) return null;
   const player = game.players[index];
   const size = {easy:2,normal:3,hard:5}[game.difficulty];
@@ -88,10 +92,10 @@ export function shoot(game, zone) {
     active.playoff.shots.push(zone);
     return [];
   }
-  const old = stats(active.shots, game.limit).awards;
+  const old = stats(active.shots, game.limit, game.mode).awards;
   const correct = zone < 4 && (!usesDifficulty(game.mode) || game.sequence[active.shots.length] === zone);
   active.shots.push({zone,correct});
-  return stats(active.shots, game.limit).awards.filter(award => !old.includes(award));
+  return stats(active.shots, game.limit, game.mode).awards.filter(award => !old.includes(award));
 }
 export function undo(game) {
   const last = game.tiebreak.at(-1);
