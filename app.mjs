@@ -4,7 +4,7 @@ import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatD
 
 const key = 'ms31-shooting-challenge-v1';
 const defaults = {
-  profiles:[{id:'p1',name:'Spieler 1'},{id:'p2',name:'Spieler 2'}], selected:['p1','p2'],
+  profiles:[{id:'p1',name:'Mo'},{id:'p2',name:'Papa'}], selected:['p1','p2'],
   settings:{mode:'hits',limit:8,difficulty:'normal',voice:false,sound:false},
   game:null, history:[], series:null
 };
@@ -23,6 +23,17 @@ try {
 } catch {
   storageError = true;
 }
+function ensureDefaultPlayers(data) {
+  if(data.defaultPlayersV1)return;
+  for(const [name,placeholder,aliases] of [['Mo','Spieler 1',['mo','moritz']],['Papa','Spieler 2',['papa']]]){
+    let p=data.profiles.find(p=>aliases.includes(p.name.trim().toLocaleLowerCase('de-DE')));
+    if(!p){p=data.profiles.find(p=>p.name===placeholder);if(p)p.name=name;else{p={id:id(),name};data.profiles.push(p);}}
+    if(!data.selected.includes(p.id))data.selected.push(p.id);
+  }
+  data.defaultPlayersV1=true;
+}
+ensureDefaultPlayers(data);
+try{localStorage.setItem(key,JSON.stringify(data));}catch{storageError=true;}
 const activeModes=['hits','sides','classic','target','speed','sniper'];
 if(!activeModes.includes(data.settings.mode))data.settings.mode='classic';
 let screen = data.game ? 'game' : 'setup';
