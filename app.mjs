@@ -1,4 +1,4 @@
-import {nextSpeechPrompt, speechPromptCount, summarizeSpeechCheck} from './speech-check.mjs';
+import {nextSpeechPrompt, speechPromptCount, summarizeSpeechCheck, speechCheckReport} from './speech-check.mjs';
 import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
   id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
@@ -49,9 +49,13 @@ const speechSamples = document.querySelector('#speech-samples');
 const speechCheck = document.querySelector('#speech-check');
 const speechCheckPrompt = document.querySelector('#speech-check-prompt');
 const speechCheckStatus = document.querySelector('#speech-check-status');
-const speechCheckReport = document.querySelector('#speech-check-report');
+const speechCheckReportField = document.querySelector('#speech-check-report');
 const speechCheckNext = document.querySelector('#speech-check-next');
 const speechCheckMissing = document.querySelector('#speech-check-missing');
+const exportSpeechCheck = document.querySelector('#speech-check-export');
+const resetSpeechCheck = document.querySelector('#speech-check-reset');
+const speechCheckKey = key + ':speech-check';
+const spokenLabel = command => command === 17 ? 'Treffer' : command === 18 ? 'Daneben' : null;
 let checkEntries = [], expectedCommand = null, heardCommand = null;
 
 function updateSpeechCheck() {
@@ -59,16 +63,19 @@ function updateSpeechCheck() {
   const details = result.timed
     ? ' · ' + result.under500 + ' von ' + result.timed + ' messbaren Ansagen unter 500 ms · Median ' + result.median + ' ms · 90 % in höchstens ' + result.p90 + ' ms'
     : ' · Safari hat bisher kein Sprachende vor der Buchung gemeldet';
-  speechCheckReport.textContent = checkEntries.length ? result.correct + ' richtig · ' + result.wrong + ' falsch · ' +
+  speechCheckReportField.textContent = checkEntries.length ? result.correct + ' richtig · ' + result.wrong + ' falsch · ' +
     result.missing + ' ohne Reaktion · ' + result.instant + ' sofort' + details : '';
   speechCheckNext.hidden = expectedCommand !== null || checkEntries.length === speechPromptCount;
   speechCheckMissing.hidden = expectedCommand === null;
   speechCheckNext.textContent = checkEntries.length ? 'Nächste Ansage' : 'Erste Ansage testen';
+  exportSpeechCheck.hidden = !checkEntries.length;
+  resetSpeechCheck.hidden = !checkEntries.length || expectedCommand !== null;
 }
 
 
 function recordSpeechCheck(correct, sample = {source:null,afterSpeech:null}) {
-  checkEntries.push({correct,...sample});
+  checkEntries.push({expected:spokenLabel(expectedCommand),heard:spokenLabel(heardCommand),correct,...sample});
+  try { localStorage.setItem(speechCheckKey,JSON.stringify(checkEntries)); } catch {}
   heardCommand = expectedCommand = null;
   speechCheckPrompt.textContent = checkEntries.length === speechPromptCount
     ? 'Test abgeschlossen.'
@@ -158,9 +165,14 @@ const speech = createSpeechInput({
 document.querySelector('#speech-check-open').onclick = () => {
   if (screen === 'game') { screen = 'setup'; render(); }
   if (speech.active) speech.stop('Mikrofon aus');
-  checkEntries = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(speechCheckKey));
+    if (Array.isArray(saved)) checkEntries = saved.slice(0,speechPromptCount);
+  } catch {}
   expectedCommand = heardCommand = null;
-  speechCheckPrompt.textContent = '20 Ansagen · jeweils 10 × Treffer und Daneben';
+  speechCheckPrompt.textContent = checkEntries.length === speechPromptCount
+    ? 'Letzter Mikrofontest abgeschlossen.'
+    : '20 Ansagen · jeweils 10 × Treffer und Daneben';
   speechCheckStatus.textContent = '';
   updateSpeechCheck();
   speechCheck.showModal();
@@ -175,6 +187,26 @@ speechCheckNext.onclick = () => {
 };
 speechCheckMissing.onclick = () => {
   if (expectedCommand !== null) recordSpeechCheck(null);
+};
+resetSpeechCheck.onclick = () => {
+  speech.stop('Mikrofon aus');
+  checkEntries = [];
+  expectedCommand = heardCommand = null;
+  try { localStorage.removeItem(speechCheckKey); } catch {}
+  speechCheckPrompt.textContent = '20 Ansagen · jeweils 10 × Treffer und Daneben';
+  updateSpeechCheck();
+};
+exportSpeechCheck.onclick = () => {
+  if (!checkEntries.length) return;
+  const report = speechCheckReport(checkEntries);
+  const objectUrl = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = 'MS31-Mikrofontest.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl),1000);
 };
 speechCheck.addEventListener('close', () => {
   expectedCommand = heardCommand = null;

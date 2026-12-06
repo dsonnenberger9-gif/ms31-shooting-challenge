@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.mjs?v=2.1.5"></script>
+  <script type="module" src="./app.mjs?v=2.1.6"></script>
 </head>
 <body>
   <header class="masthead">
@@ -41,10 +41,14 @@
       <button id="speech-check-next" type="button">Erste Ansage testen</button>
       <button id="speech-check-missing" type="button" hidden>Keine Reaktion</button>
     </p>
+    <p class="inline">
+      <button id="speech-check-export" type="button" hidden>Ergebnis herunterladen</button>
+      <button id="speech-check-reset" type="button" hidden>Neuen Test beginnen</button>
+    </p>
     <form method="dialog"><button>Schließen</button></form>
   </dialog>
   <main id="app"></main>
-  <footer><span>MS31 SHOOTING CHALLENGE · V2.1.5</span><span id="status" role="status"></span></footer>
+  <footer><span>MS31 SHOOTING CHALLENGE · V2.1.6</span><span id="status" role="status"></span></footer>
   <template id="goal">
     <div class="goal-frame">
       <div class="goal">

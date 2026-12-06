@@ -30,7 +30,7 @@ export function createSpeechInput({
 }, env = globalThis) {
   const Input = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
-  let recognition, restart, wake;
+  let recognition, restart, wake, recovery;
   let local = false, failures = 0;
   let mode = '';
   let lastHitCommand = null;
@@ -48,6 +48,7 @@ export function createSpeechInput({
   function stop(message = '') {
     active = false;
     clearTimeout(restart);
+    clearTimeout(recovery);
     wake?.release().catch(() => {});
     wake = null;
     const previous = recognition;
@@ -117,7 +118,23 @@ export function createSpeechInput({
       clearPending();
       if (candidate) accept(candidate.index,candidate.command,candidate.raw,'Zwischenergebnis');
     }
-    rec.onaudiostart = () => { if (current()) onStatus('Mikrofon aktiv · ' + mode + '-Erkennung'); };
+    rec.onaudiostart = () => {
+      if (!current()) return;
+      clearTimeout(recovery);
+      onStatus('Mikrofon aktiv · ' + mode + '-Erkennung');
+    };
+    rec.onaudioend = () => {
+      if (!current()) return;
+      clearTimeout(recovery);
+      recovery = setTimeout(() => {
+        if (!current()) return;
+        recognition = null;
+        clearPending();
+        try { rec.abort(); } catch {}
+        onStatus('Mikrofon wird neu verbunden …');
+        start();
+      },1500);
+    };
     rec.onspeechstart = () => {
       clearPending();
       endedAt = null;
@@ -210,6 +227,8 @@ export function createSpeechInput({
       else if (error !== 'aborted') stop('Mikrofon: ' + error);
     };
     rec.onend = () => {
+      if (!current()) return;
+      clearTimeout(recovery);
       if (current() && endedAt !== null) commitPending();
       else clearPending();
       if (current()) restart = setTimeout(start,failures ? 1000 : noSpeech ? 150 : 0);

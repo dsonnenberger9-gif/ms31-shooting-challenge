@@ -17,3 +17,15 @@ export function summarizeSpeechCheck(entries) {
     p90:percentile(.9)
   };
 }
+
+
+export function speechCheckReport(entries) {
+  return {
+    format:1,
+    prompts:speechPromptCount,
+    summary:summarizeSpeechCheck(entries),
+    trials:entries.map(({expected, heard, correct, source, afterSpeech, app}) => ({
+      expected, heard, correct, source, afterSpeechMs:afterSpeech, appMs:app ?? null
+    }))
+  };
+}
