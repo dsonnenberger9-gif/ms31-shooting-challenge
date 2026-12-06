@@ -47,10 +47,10 @@ function voiceCommand(raw){
 }
 
 const SpeechInput=window.SpeechRecognition||window.webkitSpeechRecognition;
-const mic=document.createElement('button');mic.textContent='🎙 Sprache aus';mic.setAttribute('aria-pressed','false');nav.parentNode.append(mic);
-const micStatus=document.createElement('span');micStatus.setAttribute('role','status');nav.parentNode.append(micStatus);
+const mic=document.querySelector('#mic');mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');
+const micStatus=document.querySelector('#mic-status');micStatus.textContent=SpeechInput?'Mikrofon aus – zum Aktivieren antippen.':'Spracherkennung nicht verfügbar. Bitte Safari oder Chrome versuchen.';
 let listening=false,recognition=null,restart=null;
-function stopMic(message=''){listening=false;clearTimeout(restart);mic.textContent='🎙 Sprache aus';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
+function stopMic(message=''){listening=false;clearTimeout(restart);mic.textContent='🎙 Sprache starten';mic.setAttribute('aria-pressed','false');micStatus.textContent=message;const old=recognition;recognition=null;try{old?.abort()}catch{}}
 function startMic(){
  if(!listening)return;
  const rec=new SpeechInput();recognition=rec;rec.lang='de-DE';rec.continuous=true;rec.interimResults=false;
