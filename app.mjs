@@ -74,7 +74,19 @@ const speech={get active(){return browserSpeech.active||!!localClose||localStart
 const localChoice=document.createElement('input');localChoice.type='checkbox';const localLabel=document.createElement('label');localLabel.append(localChoice,' Lokal (experimentell)');voiceControls.append(localLabel);
 const testButton=document.createElement('button');testButton.textContent='Sprachtest';voiceControls.append(testButton);
 const exportVoice=document.createElement('button');exportVoice.textContent='Sprachtest exportieren';voiceControls.append(exportVoice);
-exportVoice.onclick=()=>{try{const raw=localStorage.getItem(key+':voice-test');if(!raw){micStatus.textContent='Kein abgeschlossener Sprachtest gespeichert.';return;}const report=JSON.parse(raw);const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='MS31-Sprachtest.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);micStatus.textContent='Sprachtest exportiert';}catch{micStatus.textContent='Export fehlgeschlagen';}};
+exportVoice.textContent='Testergebnisse anzeigen';
+exportVoice.onclick=()=>{try{
+ const raw=localStorage.getItem(key+':voice-test');
+ if(!raw){micStatus.textContent='Kein abgeschlossener Sprachtest gespeichert.';return;}
+ const report=JSON.parse(raw);
+ const panel=document.createElement('dialog');
+ const heading=document.createElement('h2');heading.textContent='Gespeicherter Sprachtest';
+ const field=document.createElement('textarea');field.value=JSON.stringify(report,null,2);field.readOnly=true;field.rows=12;field.style.width='100%';
+ const copy=document.createElement('button');copy.textContent='Ergebnisse kopieren';
+ copy.onclick=async()=>{field.focus();field.select();try{await navigator.clipboard.writeText(field.value);copy.textContent='Kopiert – in Chat einfügen';}catch{copy.textContent='Text markiert – manuell kopieren';}};
+ const close=document.createElement('button');close.textContent='Schließen';close.onclick=()=>panel.close();panel.onclose=()=>panel.remove();
+ panel.append(heading,field,copy,close);document.body.append(panel);panel.showModal();
+ }catch{micStatus.textContent='Testergebnisse konnten nicht gelesen werden.';}};
 const calibrate=document.createElement('button');calibrate.textContent='Stimme kalibrieren';voiceControls.append(calibrate);
 let templates={7:[],4:[],0:[]};try{templates=JSON.parse(localStorage.getItem(key+':voice-templates'))||templates;}catch{}
 async function startLocal(){if(![7,4,0].every(z=>templates[z]?.length>=3)){micStatus.textContent='Zuerst Stimme kalibrieren.';return;}const epoch=++localEpoch;localStarting=true;try{const close=await openLocal(x=>{if(epoch!==localEpoch||!localClose)return;const z=classify(x,templates);if(z!==null&&bookVoice(z))micStatus.textContent=z===7?'Treffer gebucht · lokal':'Daneben gebucht · lokal';});if(epoch!==localEpoch){close();return;}localClose=close;mic.textContent='Mikrofon aus';mic.setAttribute('aria-pressed','true');micStatus.textContent='Lokale Erkennung bereit';}catch{if(epoch===localEpoch){localStarting=false;browserSpeech.toggle();}}finally{if(epoch===localEpoch)localStarting=false;}}
