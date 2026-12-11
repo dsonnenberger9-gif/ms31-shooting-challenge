@@ -101,7 +101,7 @@ testButton.onclick=()=>{
  try{localStorage.setItem(key+':voice-test',JSON.stringify(report));micStatus.textContent='Browser-Test gespeichert: '+actual.length+'/20 Befehle';}catch{micStatus.textContent='Speichern fehlgeschlagen';}
  panel.close();}
  finish.onclick=complete;panel.oncancel=e=>{e.preventDefault();complete();};panel.onclose=()=>panel.remove();panel.append(heading,prompt,count,finish);document.body.append(panel);panel.showModal();
- tester=createSpeechInput({onStatus(message){events.push({ms:performance.now(),message});},onToggle(){},onShot(zone){results.push({actual:zone,ms:performance.now()});count.textContent=results.length+'/20 erkannt';return true;}});
+ tester=createSpeechInput({onDiagnostic(event){events.push({type:'recognition',...event});},onStatus(message){events.push({ms:performance.now(),message});},onToggle(){},onShot(zone){results.push({actual:zone,ms:performance.now()});count.textContent=results.length+'/20 erkannt';return true;}});
  timer=setTimeout(complete,60000);tester.toggle();
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&speech.active)speech.stop();});
