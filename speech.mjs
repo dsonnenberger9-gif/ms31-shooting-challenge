@@ -96,16 +96,6 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
         else commands=commands.filter(z=>z!==null);
         if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
-        // Prefer a final alternative only when it preserves every already booked
-        // command and two independent alternatives agree on the complete sequence.
-        if(result.isFinal && booked.some((z,i)=>commands[i]!==z)){
-          const candidates=Array.from(result).slice(1).map(a=>parse(a.transcript))
-            .filter(a=>a.every(z=>z!==null)&&a.length>=booked.length&&booked.every((z,i)=>a[i]===z));
-          if(candidates.length>=2&&candidates.every(a=>a.join(',')===candidates[0].join(',')))commands=candidates[0];
-        }
-        if(booked.some((z,i)=>i<commands.length&&commands[i]!==z)){
-          onDiagnostic?.({type:'revision',ms:now(),index,booked:booked.slice(),hypothesis:commands.slice(),final:result.isFinal});
-        }
         // Already booked positions remain immutable; process newly appended positions.
         // A revised earlier hypothesis must not block later commands.
         for(let i=booked.length;i<commands.length&&current();i++){
