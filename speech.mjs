@@ -42,26 +42,27 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     let finalizedThrough=-1;
     if(useBias && env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:5));}catch{}}
     let noSpeech = false;
+    let audioEnded=false;
+    function recoverAfter(ms){clearTimeout(recovery);recovery=setTimeout(()=>{if(!current())return;recognition=null;try{session.abort();}catch{}listen();},ms);}
     let speechEndedAt=null;
     session.onspeechstart=()=>{speechEndedAt=null;};
     session.onspeechend=()=>{speechEndedAt=now();};
     session.onaudiostart = () => {
       if (!current()) return;
+      audioEnded=false;
       clearTimeout(recovery);
+      failures=0;
       onStatus(session.processLocally?'Mikrofon bereit · lokal':'Mikrofon bereit');
     };
     session.onaudioend = () => {
       if (!current()) return;
-      clearTimeout(recovery);
-      recovery = setTimeout(() => {
-        if (!current()) return;
-        recognition = null;
-        try { session.abort(); } catch {}
-        listen();
-      },400);
+      audioEnded=true;
+      onStatus('Mikrofon verbindet sich erneut …');
+      recoverAfter(900);
     };
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
+      if(audioEnded)recoverAfter(900);
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
         if(index<=finalizedThrough)continue;
@@ -88,10 +89,10 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     };
     session.onerror = ({error}) => {
       if (!current()) return;
-      if(error==='phrases-not-supported'){useBias=false;return;}
-      if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;return;}
-      if (error === 'no-speech') noSpeech = true;
-      else if (error === 'network' && ++failures < 6) onStatus('Mikrofon verbindet sich erneut …');
+      if(error==='phrases-not-supported'){useBias=false;recoverAfter(250);return;}
+      if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;recoverAfter(250);return;}
+      if (error === 'no-speech') {noSpeech = true;recoverAfter(350);}
+      else if (error === 'network' && ++failures < 6) {onStatus('Mikrofon verbindet sich erneut …');recoverAfter(Math.min(1500,250*failures));}
       else if (error !== 'aborted') stop(
         error === 'not-allowed' || error === 'service-not-allowed'
           ? 'Bitte erlaube den Mikrofonzugriff.'
@@ -104,7 +105,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       recognition = null;
       restart = setTimeout(listen,failures ? Math.min(1500,100*failures) : 0);
     };
-    try { session.start(); } catch { stop('Mikrofon konnte nicht gestartet werden.'); }
+    try { session.start(); } catch { if(++failures<6)recoverAfter(250*failures);else stop('Mikrofon konnte nicht gestartet werden.'); }
   }
 
   env.document?.addEventListener('visibilitychange',() => {
