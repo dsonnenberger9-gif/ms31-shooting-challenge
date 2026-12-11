@@ -44,7 +44,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     const session = new Recognition();
     recognition = session;
     session.lang = 'de-DE';
-    if(localReady && 'processLocally' in session) session.processLocally=true;
+    // Browser recognition is the default recovery path.
     session.continuous = true;
     session.interimResults = true;
     session.maxAlternatives = 3;
@@ -68,11 +68,11 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       audioEnded=true;
       onStatus('Mikrofon verbindet sich erneut …');
-      recoverAfter(250);
+      recoverAfter(1200);
     };
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
-      if(audioEnded)recoverAfter(250);
+      if(audioEnded)recoverAfter(1200);
       for(const index of handled.keys())if(index>=results.length)handled.delete(index);
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
@@ -93,6 +93,9 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
           const extensions=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length>commands.length&&a.every(z=>z!==null)&&commands.every((z,i)=>a[i]===z));
           if(extensions.length>=2&&extensions.every(a=>a.join(',')===extensions[0].join(',')))commands=extensions[0];
         }
+        if(!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
+          commands=commands.filter(z=>z!==null);
+        }
         if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
         // Already booked positions remain immutable; process newly appended positions.
@@ -112,7 +115,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       if(error==='phrases-not-supported'){useBias=false;recoverAfter(250);return;}
       if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;recoverAfter(250);return;}
-      if (error === 'no-speech') {recoverAfter(100);}
+      if (error === 'no-speech') {recoverAfter(600);}
       else if (error === 'network' && ++failures < 6) {onStatus('Mikrofon verbindet sich erneut …');recoverAfter(Math.min(1500,250*failures));}
       else if (error !== 'aborted') stop(
         error === 'not-allowed' || error === 'service-not-allowed'
