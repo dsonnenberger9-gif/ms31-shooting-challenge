@@ -73,6 +73,7 @@ function saveSoon() {
   pendingSave = setTimeout(save,80);
 }
 window.addEventListener('pagehide', () => { if (pendingSave !== undefined) save(); });
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&pendingSave!==undefined)save();});
 function save() {
   clearTimeout(pendingSave);
   pendingSave = undefined;
@@ -219,7 +220,7 @@ function renderGame() {
   if (game.mode === 'classic') instruction = game.alternating
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
-  const lastHit = latestGenericHit(game);
+  const lastHit = null; // No side assignment controls in the two-command mode.
   if (game.mode === 'hits') instruction = 'Vier Treffer oder Pucklimit. Sag „Treffer“ oder „Daneben“. · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
   if (game.mode === 'sides') instruction = 'Tippe auf „Links“, „Rechts“ oder „Daneben“.';
   if (game.mode === 'sniper') {
@@ -246,7 +247,7 @@ function renderGame() {
     <section class="panel scoreboard"><h2>Live-Tabelle</h2><div class="metrics">
       <div><strong>${current?.playoff ? 1 : current ? game.limit - shots.length : 0}</strong><span>Pucks übrig</span></div>
       <div><strong>${player.hits}</strong><span>Treffer</span></div><div><strong>${player.rate}%</strong><span>Quote</span></div></div>
-    ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',entry.score]))}
+    ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',game.mode==='hits'?entry.hits:entry.score]))}
     ${game.tiebreak.length ? '<h3>Stechen</h3>' + table(['Runde','Treffer','Daneben'],game.tiebreak.map((round,i) => [i+1,...[true,false].map(hit => round.players.filter((_,k) => round.shots[k] !== undefined && (round.shots[k] !== 4) === hit).map(j => escape(rows[j].name)).join(', ') || '–')])) : ''}
     ${game.mode === 'record' ? '<p>' + (best === null ? 'Erste Runde für deinen Rekord.' : 'Persönlicher Rekord: ' + best + ' Treffer' + (!current && player.hits > best ? ' · Neuer Rekord!' : '')) + '</p>' : ''}
     <div class="puck-strip" aria-label="Schussfolge">${Array.from({length:game.limit},(_,j) => `<span title="Puck ${j+1}: ${shots[j] ? (shots[j].correct ? 'Punkt' : 'Ohne Punkt') : 'Offen'}" class="${shots[j] ? (shots[j].correct ? 'good' : 'bad') : ''}"></span>`).join('')}</div>
@@ -264,7 +265,7 @@ function renderGame() {
     button.hidden = game.mode==='hits' ? z===5||z===6||z===7 : !validZone(game,z);
     button.disabled = button.hidden || !current || !!current.reveal;
     button.classList.toggle('last-hit', z === lastShot && lastCorrect);
-    button.classList.toggle('hit-held',game.mode==='hits'&&z<4&&z<(player.hits===0?0:((player.hits-1)%4)+1));
+    button.classList.toggle('hit-held',game.mode==='hits'&&z<4&&z<Math.min(4,player.hits));
     button.classList.toggle('last-miss', z === lastShot && !lastCorrect);
     if (z >= 5) {
       const count = z === 7 ? player.hits : player.sides[z - 5];
@@ -273,7 +274,7 @@ function renderGame() {
       return;
     }
     if (z === 4) return;
-    if(game.mode==='hits'){if(button.textContent!=='✓')button.textContent='✓';button.setAttribute('aria-label','Treffer erfassen – symbolischer Zielkreis');return;}
+    if(game.mode==='hits'){button.classList.remove('marked','brief');if(button.textContent!=='✓')button.textContent='✓';button.setAttribute('aria-label','Treffer erfassen – symbolischer Zielkreis');return;}
     button.setAttribute('aria-label', zones[z] + (z === target ? ', Ziel' : '') + ', ' + player.corners[z] + ' Treffer');
     button.classList.toggle('marked', z === target);
     button.classList.toggle('brief', game.difficulty === 'hard' && z === target);
@@ -353,6 +354,7 @@ function render(action, details = {}) {
 }
 function persistResult(deferred = false) {
   const game = data.game;
+  if(deferred&&!game.finishedAt&&turn(game)){saveSoon();return;}
   data.history = data.history.filter(previous => previous.id !== game.id);
   if (!turn(game)) {
     game.finishedAt ??= new Date().toISOString();
@@ -363,7 +365,7 @@ function persistResult(deferred = false) {
     if(game.finishedAt)data.series.rounds.push(JSON.parse(JSON.stringify(game)));
     else data.series.ended=false;
   }
-  if (deferred) saveSoon();
+  if (deferred && !game.finishedAt) saveSoon();
   else save();
 }
 function clearEffect() {
