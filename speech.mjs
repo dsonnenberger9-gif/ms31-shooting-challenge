@@ -27,9 +27,6 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
   let recognition, restart, recovery;
   let failures = 0;
   let useBias=true;
-  let lastShot;
-  let localReady=false;
-  if(Recognition?.available) { try { Promise.resolve(Recognition.available({langs:['de-DE'],processLocally:true})).then(v=>{localReady=v==='available';}).catch(()=>{}); } catch {} }
   const now = () => env.performance?.now() ?? performance.now();
 
   function stop(message = 'Mikrofon aus') {
@@ -45,7 +42,8 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
 
   function listen() {
     if (!active) return;
-    const session = new Recognition();
+    let session;
+    try { session = new Recognition(); } catch { stop('Spracherkennung konnte nicht initialisiert werden.'); return; }
     recognition = session;
     session.lang = 'de-DE';
     // Browser recognition is the default recovery path.
@@ -105,7 +103,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
 
           if(!onShot(zone)){handled.set(index,commands.slice());break;}
           booked.push(zone);handled.set(index,booked);
-          failures=0;lastShot={zone,time,session};
+          failures=0;
           onStatus((zone===7?'✓ Treffer gebucht':'✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(time-speechEndedAt))+' ms nach Sprachende'));
         }
         if(result.isFinal){handled.delete(index);finalizedThrough=index;}
@@ -114,10 +112,11 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     session.onerror = ({error}) => {
       if (!current()) return;
       if(error==='phrases-not-supported'){useBias=false;recoverAfter(250);return;}
-      if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;recoverAfter(250);return;}
+      
       if (error === 'no-speech') {recoverAfter(600);}
       else if (error === 'network' && ++failures < 6) {onStatus('Mikrofon verbindet sich erneut …');recoverAfter(Math.min(1500,250*failures));}
-      else if (error !== 'aborted') stop(
+      else if (error === 'aborted') {recoverAfter(600);}
+      else stop(
         error === 'not-allowed' || error === 'service-not-allowed'
           ? 'Bitte erlaube den Mikrofonzugriff.'
           : 'Spracherkennung unterbrochen. Mikrofon erneut starten.'
@@ -132,19 +131,18 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     try { session.start(); } catch { if(++failures<6)recoverAfter(250*failures);else stop('Mikrofon konnte nicht gestartet werden.'); }
   }
 
-  env.document?.addEventListener('visibilitychange',() => {
-    if (env.document.hidden && active) stop();
-  });
+  const onVisibility=()=>{if(env.document.hidden&&active)stop();};
+  env.document?.addEventListener('visibilitychange',onVisibility);
   return {
+    dispose() { stop(); env.document?.removeEventListener('visibilitychange',onVisibility); },
     get active() { return active; },
     stop,
-    clearRepeatGuard() { lastShot = null; },
+    clearRepeatGuard() {},
     toggle() {
       if (active) return stop();
       if (!Recognition) return onStatus('Dieses Gerät bietet keine Spracherkennung im Browser.');
       active = true;
       failures = 0;
-      lastShot = null;
       onToggle(true);
       onStatus('Mikrofon startet …');
       listen();
