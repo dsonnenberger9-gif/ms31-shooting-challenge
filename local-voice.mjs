@@ -26,10 +26,10 @@ export function segmenter(rate,onSegment){
  return frame=>{const rms=Math.sqrt(frame.reduce((s,v)=>s+v*v,0)/frame.length);const loud=rms>Math.max(.009,noise*3);
  if(!frames.length&&!loud){noise=.98*noise+.02*rms;return;}
  frames.push(...frame);if(loud){quiet=0;voiced+=frame.length;}else quiet+=frame.length;
- if(quiet>=rate*.075||frames.length>=max){const end=frames.length-quiet;if(voiced>=rate*.14&&end>=rate*.18&&frames.length<max)onSegment(Float32Array.from(frames.slice(0,end)));frames=[];quiet=0;voiced=0;}
+ if(quiet>=rate*.045||frames.length>=max){const end=frames.length-quiet;if(voiced>=rate*.14&&end>=rate*.18&&frames.length<max)onSegment(Float32Array.from(frames.slice(0,end)));frames=[];quiet=0;voiced=0;}
  };
 }
 export async function openLocal(onSegment){
  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false}});
- let ctx;try{ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(512,1,1),mute=ctx.createGain();mute.gain.value=0;const feed=segmenter(ctx.sampleRate,x=>{const start=performance.now();const f=features(x,ctx.sampleRate);onSegment(f,{processingMs:performance.now()-start});});node.onaudioprocess=e=>feed(e.inputBuffer.getChannelData(0));source.connect(node);node.connect(mute);mute.connect(ctx.destination);return ()=>{node.onaudioprocess=null;source.disconnect();node.disconnect();stream.getTracks().forEach(t=>t.stop());ctx.close();};}catch(e){stream.getTracks().forEach(t=>t.stop());ctx?.close();throw e;}
+ let ctx;try{ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();const source=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(256,1,1),mute=ctx.createGain();mute.gain.value=0;const feed=segmenter(ctx.sampleRate,x=>{const start=performance.now();const f=features(x,ctx.sampleRate);onSegment(f,{processingMs:performance.now()-start});});node.onaudioprocess=e=>feed(e.inputBuffer.getChannelData(0));source.connect(node);node.connect(mute);mute.connect(ctx.destination);return ()=>{node.onaudioprocess=null;source.disconnect();node.disconnect();stream.getTracks().forEach(t=>t.stop());ctx.close();};}catch(e){stream.getTracks().forEach(t=>t.stop());ctx?.close();throw e;}
 }
