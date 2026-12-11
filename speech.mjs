@@ -21,7 +21,7 @@ export function parseCommands(raw) {
   return out;
 }
 
-export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) {
+export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env = globalThis) {
   const Recognition = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
   let recognition, restart, recovery;
@@ -82,6 +82,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
         if(!current())break;
         if(index<=finalizedThrough)continue;
         const result=results[index];
+        onDiagnostic?.({ms:now(),index,final:result.isFinal,transcripts:Array.from(result).map(a=>a.transcript)});
         const parse=parseCommands;
         let commands=parse(result[0].transcript);
         if(commands.some(z=>z===null)&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
@@ -93,7 +94,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
           const unknown=commands.indexOf(null);
           if(unknown>0&&commands.slice(unknown).every(z=>z===null))commands=commands.slice(0,unknown);
         }
-        if(commands.length&&commands.every(z=>z!==null)){
+        if(result.isFinal&&commands.length&&commands.every(z=>z!==null)){
           const extensions=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length>commands.length&&a.every(z=>z!==null)&&commands.every((z,i)=>a[i]===z));
           if(extensions.length>=2&&extensions.every(a=>a.join(',')===extensions[0].join(',')))commands=extensions[0];
         }
