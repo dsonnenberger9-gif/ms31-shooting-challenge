@@ -55,7 +55,8 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     let audioEnded=false;
     function recoverAfter(ms){clearTimeout(recovery);recovery=setTimeout(()=>{if(!current())return;recognition=null;try{session.abort();}catch{}listen();},ms);}
     let speechEndedAt=null;
-    session.onspeechstart=()=>{speechEndedAt=null;};
+    let utteranceStarted=false;
+    session.onspeechstart=()=>{speechEndedAt=null;utteranceStarted=true;};
     session.onspeechend=()=>{speechEndedAt=now();};
     session.onaudiostart = () => {
       if (!current()) return;
@@ -88,12 +89,16 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
           const unknown=commands.indexOf(null);
           if(unknown>0&&commands.slice(unknown).every(z=>z===null))commands=commands.slice(0,unknown);
         }
+        if(result.isFinal&&commands.length&&commands.every(z=>z!==null)){
+          const extensions=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length>commands.length&&a.every(z=>z!==null)&&commands.every((z,i)=>a[i]===z));
+          if(extensions.length>=2&&extensions.every(a=>a.join(',')===extensions[0].join(',')))commands=extensions[0];
+        }
         if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
         if(booked.some((z,i)=>commands[i]!==z)){if(result.isFinal){handled.delete(index);finalizedThrough=index;}continue;}
         for(let i=booked.length;i<commands.length&&current();i++){
           const zone=commands[i],time=now();
-          if(i===0&&lastShot?.session!==session&&lastShot?.zone===zone&&time-lastShot.time<120){booked.push(zone);handled.set(index,booked);continue;}
+          if(i===0&&!utteranceStarted&&lastShot?.session!==session&&lastShot?.zone===zone&&time-lastShot.time<120){booked.push(zone);handled.set(index,booked);continue;}
           if(!onShot(zone)){handled.set(index,commands.slice());break;}
           booked.push(zone);handled.set(index,booked);
           failures=0;lastShot={zone,time,session};
