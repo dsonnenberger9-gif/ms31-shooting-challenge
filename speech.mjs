@@ -12,7 +12,11 @@ export function parseCommands(raw) {
   for(let i=0;i<words.length;i++){
     const pair=words[i]+' '+(words[i+1]||'');
     if(pair==='treff er'||pair==='treff a'){out.push(7);i++;continue;}
-    out.push(shotCommand(words[i]));
+    const word=words[i];
+    // Split concatenated complete commands, never infer missing repetitions.
+    if(/^(?:treffer|trefer|treffa|daneben){2,}$/.test(word)){
+      for(const token of word.match(/treffer|trefer|treffa|daneben/g))out.push(shotCommand(token));
+    }else out.push(shotCommand(word));
   }
   return out;
 }
@@ -73,7 +77,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
       if(audioEnded)recoverAfter(1200);
-      for(const index of handled.keys())if(index>=results.length)handled.delete(index);
+      // Retain booked interim positions until finalization, even if an interim result disappears.
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
         if(index<=finalizedThrough)continue;
@@ -89,13 +93,12 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
           const unknown=commands.indexOf(null);
           if(unknown>0&&commands.slice(unknown).every(z=>z===null))commands=commands.slice(0,unknown);
         }
-        if(result.isFinal&&commands.length&&commands.every(z=>z!==null)){
+        if(commands.length&&commands.every(z=>z!==null)){
           const extensions=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length>commands.length&&a.every(z=>z!==null)&&commands.every((z,i)=>a[i]===z));
           if(extensions.length>=2&&extensions.every(a=>a.join(',')===extensions[0].join(',')))commands=extensions[0];
         }
-        if(!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
-          commands=commands.filter(z=>z!==null);
-        }
+        if(/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript))commands=[];
+        else commands=commands.filter(z=>z!==null);
         if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
         // Already booked positions remain immutable; process newly appended positions.
