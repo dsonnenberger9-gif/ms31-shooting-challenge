@@ -125,7 +125,7 @@ function speak(text, next) {
 }
 function playTone(correct, force=false) {
   const Audio = window.AudioContext || window.webkitAudioContext;
-  if ((!data.settings.sound && !force) || !Audio) return;
+  if (speech.active || (!data.settings.sound && !force) || !Audio) return;
   try {
     audioContext ??= new Audio();
     const context = audioContext;
