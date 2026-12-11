@@ -6,6 +6,17 @@ export function shotCommand(transcript) {
   return null;
 }
 
+export function parseCommands(raw) {
+  const words=raw.toLocaleLowerCase('de-DE').replace(/[^a-zäöüß\s]/g,' ').trim().split(/\s+/);
+  const out=[];
+  for(let i=0;i<words.length;i++){
+    const pair=words[i]+' '+(words[i+1]||'');
+    if(pair==='treff er'||pair==='treff a'){out.push(7);i++;continue;}
+    out.push(shotCommand(words[i]));
+  }
+  return out;
+}
+
 export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) {
   const Recognition = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
@@ -61,15 +72,21 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
       if(audioEnded)recoverAfter(900);
+      for(const index of handled.keys())if(index>=results.length)handled.delete(index);
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
         if(index<=finalizedThrough)continue;
         const result=results[index];
-        const parse=raw=>{const exact=shotCommand(raw);if(exact!==null)return [exact];return raw.toLocaleLowerCase('de-DE').replace(/[^a-zäöüß\s]/g,' ').trim().split(/\s+/).map(shotCommand);};
+        const parse=parseCommands;
         let commands=parse(result[0].transcript);
         if(commands.some(z=>z===null)&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
           const alternatives=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length&&a.every(z=>z!==null));
           if(alternatives.length&&alternatives.every(a=>a.join(',')===alternatives[0].join(',')))commands=alternatives[0];
+        }
+        // Commit a clean prefix immediately, even when the next word is unfinished.
+        if(!result.isFinal&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
+          const unknown=commands.indexOf(null);
+          if(unknown>0&&commands.slice(unknown).every(z=>z===null))commands=commands.slice(0,unknown);
         }
         if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
