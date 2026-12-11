@@ -41,7 +41,6 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
     const handled = new Map();
     let finalizedThrough=-1;
     if(useBias && env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:5));}catch{}}
-    let noSpeech = false;
     let audioEnded=false;
     function recoverAfter(ms){clearTimeout(recovery);recovery=setTimeout(()=>{if(!current())return;recognition=null;try{session.abort();}catch{}listen();},ms);}
     let speechEndedAt=null;
@@ -51,7 +50,6 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       audioEnded=false;
       clearTimeout(recovery);
-      failures=0;
       onStatus(session.processLocally?'Mikrofon bereit · lokal':'Mikrofon bereit');
     };
     session.onaudioend = () => {
@@ -91,7 +89,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       if(error==='phrases-not-supported'){useBias=false;recoverAfter(250);return;}
       if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;recoverAfter(250);return;}
-      if (error === 'no-speech') {noSpeech = true;recoverAfter(350);}
+      if (error === 'no-speech') {recoverAfter(350);}
       else if (error === 'network' && ++failures < 6) {onStatus('Mikrofon verbindet sich erneut …');recoverAfter(Math.min(1500,250*failures));}
       else if (error !== 'aborted') stop(
         error === 'not-allowed' || error === 'service-not-allowed'
