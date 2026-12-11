@@ -93,7 +93,7 @@ testButton.onclick=()=>{
  const prompt=document.createElement('p');prompt.textContent='Sprich 5-mal: Treffer Treffer Treffer Daneben – ohne künstliche Pausen.';
  const count=document.createElement('p');count.textContent='0/20 erkannt';
  const finish=document.createElement('button');finish.textContent='Test beenden und speichern';
- function complete(){if(done)return;done=true;clearTimeout(timer);tester?.stop();
+ function complete(){if(done)return;done=true;clearTimeout(timer);tester?.dispose();
  const actual=results.map(x=>x.actual);
  const dp=Array.from({length:expected.length+1},(_,i)=>Array.from({length:actual.length+1},(_,j)=>i===0?j:j===0?i:0));
  for(let i=1;i<=expected.length;i++)for(let j=1;j<=actual.length;j++)dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+(expected[i-1]===actual[j-1]?0:1));
