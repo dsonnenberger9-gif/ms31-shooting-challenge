@@ -162,7 +162,7 @@ export function seriesTotals(series, current) {
       const index=g.players.findIndex(x=>x.id===p.id);
       if(index<0) continue;
       const shots=g.players[index].shots, st=stats(shots,g.limit,g.mode);
-      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=['classic','speed'].includes(g.mode)?st.unique:score(g,shots);total.time+=g.mode==='speed'&&st.fourAt?(shots[st.fourAt-1].elapsed||0):0;total.fields+=st.unique;total.snipers+=Number(!!st.fourAt);
+      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=g.mode==='hits'?st.hits:['classic','speed'].includes(g.mode)?st.unique:score(g,shots);total.time+=g.mode==='speed'&&st.fourAt?(shots[st.fourAt-1].elapsed||0):0;total.fields+=st.unique;total.snipers+=Number(!!st.fourAt);
       const w=winners(g);if(g.finishedAt && w.length===1 && w[0]===index)total.wins++;
       for(const round of g.tiebreak){const j=round.players.indexOf(index);if(j>=0 && round.shots[j]!==undefined){total.shots++;if(round.shots[j]!==4)total.hits++;else total.misses++;}}
     }
