@@ -1,3 +1,4 @@
+import {openLocal,classify} from './local-voice.mjs';
 import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
   id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
@@ -53,20 +54,29 @@ const mic = document.querySelector('#mic');
 const micStatus = document.querySelector('#mic-status');
 const voiceControls = document.querySelector('#voice-controls');
 let voiceRenderPending=false;
-const speech = createSpeechInput({
+const browserSpeech = createSpeechInput({
   onStatus: message => { micStatus.textContent = message; },
   onToggle: active => {
     mic.textContent = active ? 'Mikrofon aus' : 'Mikrofon starten';
     mic.setAttribute('aria-pressed',String(active));
   },
-  onShot: zone => {
+  onShot: bookVoice
+});
+function bookVoice(zone) {
     if (screen !== 'game' || data.game?.mode !== 'hits' || !turn(data.game)) return false;
     if (document.querySelector('dialog[open]')) return false;
     actions.shot({shot:String(zone),source:'voice'});
     if(!voiceRenderPending){voiceRenderPending=true;requestAnimationFrame(()=>{voiceRenderPending=false;render('shot',{source:'voice'});});}
     return true;
-  }
-});
+}
+let localClose=null,localStarting=false,localEpoch=0;
+const speech={get active(){return browserSpeech.active||!!localClose||localStarting;},clearRepeatGuard(){browserSpeech.clearRepeatGuard();},stop(){localEpoch++;localStarting=false;if(localClose){localClose();localClose=null;}browserSpeech.stop();},toggle(){if(this.active){this.stop();return;}if(!localChoice.checked){browserSpeech.toggle();return;}startLocal();}};
+const localChoice=document.createElement('input');localChoice.type='checkbox';const localLabel=document.createElement('label');localLabel.append(localChoice,' Lokal (experimentell)');voiceControls.append(localLabel);
+const calibrate=document.createElement('button');calibrate.textContent='Stimme kalibrieren';voiceControls.append(calibrate);
+let templates={7:[],4:[],0:[]};try{templates=JSON.parse(localStorage.getItem(key+':voice-templates'))||templates;}catch{}
+async function startLocal(){if(![7,4,0].every(z=>templates[z]?.length>=3)){micStatus.textContent='Zuerst Stimme kalibrieren.';return;}const epoch=++localEpoch;localStarting=true;try{const close=await openLocal(x=>{if(epoch!==localEpoch||!localClose)return;const z=classify(x,templates);if(z!==null&&bookVoice(z))micStatus.textContent=z===7?'Treffer gebucht · lokal':'Daneben gebucht · lokal';});if(epoch!==localEpoch){close();return;}localClose=close;mic.textContent='Mikrofon aus';mic.setAttribute('aria-pressed','true');micStatus.textContent='Lokale Erkennung bereit';}catch{if(epoch===localEpoch){localStarting=false;browserSpeech.toggle();}}finally{if(epoch===localEpoch)localStarting=false;}}
+calibrate.onclick=async()=>{if(speech.active)speech.stop();const epoch=++localEpoch;localStarting=true;const next={7:[],4:[],0:[]};let close;const labels={7:'Treffer',4:'Daneben',0:'Hintergrundgeräusch (z. B. Puck)'};let z=7;try{micStatus.textContent='Kalibrierung: '+labels[z]+' (1/3)';close=await openLocal(x=>{if(epoch!==localEpoch)return;next[z].push(x);if(next[z].length===3){if(z===0){templates=next;try{localStorage.setItem(key+':voice-templates',JSON.stringify(next));}catch{}speech.stop();micStatus.textContent='Kalibrierung gespeichert';return;}z=z===7?4:0;}micStatus.textContent='Kalibrierung: '+labels[z]+' ('+(next[z].length+1)+'/3)';});if(epoch!==localEpoch){close();return;}localClose=close;mic.textContent='Mikrofon aus';}catch{micStatus.textContent='Kalibrierung nicht verfügbar';}finally{if(epoch===localEpoch)localStarting=false;}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&speech.active)speech.stop();});
 mic.onclick = () => {if(!speech.active){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audioContext??=new Audio();audioContext.resume().catch(()=>{});}}catch{}}speech.toggle();};
 
 let pendingSave;
