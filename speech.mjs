@@ -59,8 +59,8 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     let audioEnded=false;
     function recoverAfter(ms){clearTimeout(recovery);recovery=setTimeout(()=>{if(!current())return;recognition=null;try{session.abort();}catch{}listen();},ms);}
     let speechEndedAt=null;
-    let utteranceStarted=false;
-    session.onspeechstart=()=>{speechEndedAt=null;utteranceStarted=true;};
+    
+    session.onspeechstart=()=>{speechEndedAt=null;};
     session.onspeechend=()=>{speechEndedAt=now();};
     session.onaudiostart = () => {
       if (!current()) return;
@@ -85,18 +85,14 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
         onDiagnostic?.({ms:now(),index,final:result.isFinal,transcripts:Array.from(result).map(a=>a.transcript)});
         const parse=parseCommands;
         let commands=parse(result[0].transcript);
-        if(commands.some(z=>z===null)&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
+        if(result.isFinal&&commands.every(z=>z===null)&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
           const alternatives=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length&&a.every(z=>z!==null));
-          if(alternatives.length&&alternatives.every(a=>a.join(',')===alternatives[0].join(',')))commands=alternatives[0];
+          if(alternatives.length>=2&&alternatives.every(a=>a.join(',')===alternatives[0].join(',')))commands=alternatives[0];
         }
         // Commit a clean prefix immediately, even when the next word is unfinished.
         if(!result.isFinal&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
           const unknown=commands.indexOf(null);
           if(unknown>0&&commands.slice(unknown).every(z=>z===null))commands=commands.slice(0,unknown);
-        }
-        if(result.isFinal&&commands.length&&commands.every(z=>z!==null)){
-          const extensions=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length>commands.length&&a.every(z=>z!==null)&&commands.every((z,i)=>a[i]===z));
-          if(extensions.length>=2&&extensions.every(a=>a.join(',')===extensions[0].join(',')))commands=extensions[0];
         }
         if(/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript))commands=[];
         else commands=commands.filter(z=>z!==null);
