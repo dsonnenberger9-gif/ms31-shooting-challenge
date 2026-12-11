@@ -68,11 +68,11 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       audioEnded=true;
       onStatus('Mikrofon verbindet sich erneut …');
-      recoverAfter(900);
+      recoverAfter(250);
     };
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
-      if(audioEnded)recoverAfter(900);
+      if(audioEnded)recoverAfter(250);
       for(const index of handled.keys())if(index>=results.length)handled.delete(index);
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
@@ -95,10 +95,11 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
         }
         if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
-        if(booked.some((z,i)=>commands[i]!==z)){if(result.isFinal){handled.delete(index);finalizedThrough=index;}continue;}
+        // Already booked positions remain immutable; process newly appended positions.
+        // A revised earlier hypothesis must not block later commands.
         for(let i=booked.length;i<commands.length&&current();i++){
           const zone=commands[i],time=now();
-          if(i===0&&!utteranceStarted&&lastShot?.session!==session&&lastShot?.zone===zone&&time-lastShot.time<120){booked.push(zone);handled.set(index,booked);continue;}
+
           if(!onShot(zone)){handled.set(index,commands.slice());break;}
           booked.push(zone);handled.set(index,booked);
           failures=0;lastShot={zone,time,session};
@@ -111,7 +112,7 @@ export function createSpeechInput({onStatus,onToggle,onShot}, env = globalThis) 
       if (!current()) return;
       if(error==='phrases-not-supported'){useBias=false;recoverAfter(250);return;}
       if(session.processLocally && ['language-not-supported','network','service-not-allowed'].includes(error)){localReady=false;recoverAfter(250);return;}
-      if (error === 'no-speech') {recoverAfter(350);}
+      if (error === 'no-speech') {recoverAfter(100);}
       else if (error === 'network' && ++failures < 6) {onStatus('Mikrofon verbindet sich erneut …');recoverAfter(Math.min(1500,250*failures));}
       else if (error !== 'aborted') stop(
         error === 'not-allowed' || error === 'service-not-allowed'
