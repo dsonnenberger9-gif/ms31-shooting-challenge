@@ -52,6 +52,7 @@ try { sessionStorage.removeItem(key+':tv'); } catch {}
 const mic = document.querySelector('#mic');
 const micStatus = document.querySelector('#mic-status');
 const voiceControls = document.querySelector('#voice-controls');
+let voiceRenderPending=false;
 const speech = createSpeechInput({
   onStatus: message => { micStatus.textContent = message; },
   onToggle: active => {
@@ -61,7 +62,8 @@ const speech = createSpeechInput({
   onShot: zone => {
     if (screen !== 'game' || data.game?.mode !== 'hits' || !turn(data.game)) return false;
     if (document.querySelector('dialog[open]')) return false;
-    dispatch('shot',{shot:String(zone),source:'voice'});
+    actions.shot({shot:String(zone),source:'voice'});
+    if(!voiceRenderPending){voiceRenderPending=true;requestAnimationFrame(()=>{voiceRenderPending=false;render('shot',{source:'voice'});});}
     return true;
   }
 });
@@ -120,7 +122,8 @@ function announce(awards = []) {
   const game = data.game;
   const active = game && turn(game);
   const target = active && !active.playoff && ['target','reaction'].includes(game.mode) && game.sequence[active.shots.length];
-  speak(speech.active?[]:awards, Number.isInteger(target) ? english[target] : '');
+  if(speech.active)return;
+  speak(awards, Number.isInteger(target) ? english[target] : '');
 }
 function table(headers, rows) {
   return `<div class="table-wrap"><table><thead><tr>${headers.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead>
