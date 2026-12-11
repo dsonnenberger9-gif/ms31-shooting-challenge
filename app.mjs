@@ -182,7 +182,7 @@ function renderSetup() {
   app.innerHTML = `<div class="setup-heading"><h1>Schusstraining</h1><p>Erfasse jeden Schuss direkt am Tor.</p></div>
   ${data.game ? `<div class="resume"><button data-action="resume">${data.game.finishedAt ? 'Ergebnis ansehen' : 'Training fortsetzen'}</button>
     ${data.game.finishedAt ? '' : '<button data-action="discard">Runde verwerfen</button>'}</div>` : ''}
-  <div class="setup-grid"><section class="panel"><h2>Spielmodus</h2><div class="modes">
+  <div class="setup-grid"><section class="panel"><h2>Training</h2><div class="inline presets"><button data-action="solo" aria-pressed="${data.selected.length===1}">Einzeltraining</button><button data-action="duel" aria-pressed="${data.selected.length>1}">Duell</button></div><div class="modes" hidden>
   ${Object.entries(modes).filter(([code])=>activeModes.includes(code)).map(([code,[name,description]]) => `<button data-action="mode" data-mode="${code}" aria-pressed="${code === mode}">
     <strong>${name}</strong><span>${description}</span></button>`).join('')}</div></section>
   <section class="panel settings"><h2>Spieler</h2>${profileEditor()}
@@ -203,7 +203,7 @@ function dataRows(game) {
   return game.players.map(player => ({...player,...stats(player.shots, game.limit, game.mode),score:['classic','speed'].includes(game.mode)?stats(player.shots,game.limit).unique:score(game,player.shots)}));
 }
 function previousBest(player, game) {
-  const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === 'record');
+  const comparable = data.history.filter(round => round.id !== game.id && round.limit === game.limit && round.mode === game.mode);
   const results = comparable.flatMap(round => round.players.filter(p => p.id === player.id).map(p => stats(p.shots,round.limit).hits));
   return results.length ? Math.max(...results) : null;
 }
@@ -256,13 +256,16 @@ function renderGame() {
   const shots = player.shots;
   const target = current && !current.playoff && ['target','reaction'].includes(game.mode) ? game.sequence[shots.length] : -1;
   const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
-  const best = game.mode === 'record' ? previousBest(player,game) : null;
+  const best = game.players.length===1 ? previousBest(player,game) : null;
+  const soloBest=data.history.filter(g=>g.id!==game.id&&g.mode===game.mode&&g.limit===game.limit).flatMap(g=>g.players.filter(p=>p.id===player.id&&stats(p.shots,g.limit,g.mode).hits>=4).map(p=>p.shots.length));
+  const bestPucks=soloBest.length?Math.min(...soloBest):null;
   let instruction = 'Getroffene Platte oder Daneben antippen.';
   if (game.mode === 'classic') instruction = game.alternating
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
   const lastHit = null; // No side assignment controls in the two-command mode.
   if (game.mode === 'hits') instruction = 'Vier Treffer oder Pucklimit. Sag „Treffer“ oder „Daneben“. · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
+  if(game.mode==='hits'&&game.players.length===1)instruction='Einzeltraining · Vier Treffer oder Pucklimit. Sag „Treffer“ oder „Daneben“.';
   if (game.mode === 'sides') instruction = 'Tippe auf „Links“, „Rechts“ oder „Daneben“.';
   if (game.mode === 'sniper') {
     const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
@@ -290,7 +293,7 @@ function renderGame() {
       <div><strong>${player.hits}</strong><span>Treffer</span></div><div><strong>${player.rate}%</strong><span>Quote</span></div></div>
     ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',game.mode==='hits'?entry.hits:entry.score]))}
     ${game.tiebreak.length ? '<h3>Stechen</h3>' + table(['Runde','Treffer','Daneben'],game.tiebreak.map((round,i) => [i+1,...[true,false].map(hit => round.players.filter((_,k) => round.shots[k] !== undefined && (round.shots[k] !== 4) === hit).map(j => escape(rows[j].name)).join(', ') || '–')])) : ''}
-    ${game.mode === 'record' ? '<p>' + (best === null ? 'Erste Runde für deinen Rekord.' : 'Persönlicher Rekord: ' + best + ' Treffer' + (!current && player.hits > best ? ' · Neuer Rekord!' : '')) + '</p>' : ''}
+    ${rows.length===1 ? '<p>Persönliche Bestleistung: '+(bestPucks===null?'Noch keine Vergleichsrunde': '4 Treffer mit '+bestPucks+' Pucks')+(!current&&player.hits>=4&&(bestPucks===null||shots.length<bestPucks)?' · Neuer Rekord!':'')+'</p>' : ''}
     <div class="puck-strip" aria-label="Schussfolge">${Array.from({length:game.limit},(_,j) => `<span title="Puck ${j+1}: ${shots[j] ? (shots[j].correct ? 'Punkt' : 'Ohne Punkt') : 'Offen'}" class="${shots[j] ? (shots[j].correct ? 'good' : 'bad') : ''}"></span>`).join('')}</div>
     ${!current ? rows.map(entry => entry.awards.length ? `<p class="gold"><strong>${escape(entry.name)}</strong> · ${entry.awards.join(' · ')}</p>` : '').join('') : ''}
     </section></div>${seriesPanel()}`;
@@ -422,6 +425,8 @@ const actions = {
   statistics() { screen = 'statistics'; },
   return() { screen = data.game ? 'game' : 'setup'; },
   resume() { screen = 'game'; announce(); },
+  solo() {const p=data.profiles.find(p=>p.name.toLowerCase()==='mo')||data.profiles[0];if(p){data.selected=[p.id];data.settings.rounds=10;data.settings.alternating=false;save();}},
+  duel() {data.selected=data.profiles.slice(0,2).map(p=>p.id);save();},
   mode({mode}) { data.settings.mode = mode; save(); },
   limit({value}) { setLimit(value); save(); },
   edit({id}) { edit = id; message = ''; },
@@ -448,7 +453,7 @@ const actions = {
     data.settings.rounds=Math.max(0,Math.min(1000,Math.trunc(Number(document.querySelector('#rounds').value)||0)));
     data.settings.duration=Number(document.querySelector('#duration')?.value||60);
     if(data.settings.mode==='rapid')data.settings.limit=100;
-    data.settings.alternating=document.querySelector('#alternating').value==='shot';
+    data.settings.alternating=players.length>1&&document.querySelector('#alternating').value==='shot';
     data.series=createSeries(data.settings,players);
     data.game=nextSeriesGame(data.series);
     pausedAt=null;screen = 'game'; clearEffect(); save(); announce();
