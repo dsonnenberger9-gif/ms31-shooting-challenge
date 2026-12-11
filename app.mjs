@@ -1,4 +1,3 @@
-import {openLocal,classify} from './local-voice.mjs';
 import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
   id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
@@ -35,8 +34,8 @@ function ensureDefaultPlayers(data) {
 }
 ensureDefaultPlayers(data);
 try{localStorage.setItem(key,JSON.stringify(data));}catch{storageError=true;}
-const activeModes=['hits','sides','classic','target','speed','sniper'];
-if(!activeModes.includes(data.settings.mode))data.settings.mode='classic';
+const activeModes=['hits'];
+if(!activeModes.includes(data.settings.mode))data.settings.mode='hits';
 let screen = data.game ? 'game' : 'setup';
 try {
   if (sessionStorage.getItem(key + ':view') === 'setup') screen = 'setup';
@@ -53,7 +52,6 @@ try { sessionStorage.removeItem(key+':tv'); } catch {}
 const mic = document.querySelector('#mic');
 const micStatus = document.querySelector('#mic-status');
 const voiceControls = document.querySelector('#voice-controls');
-let voiceRenderPending=false;
 const browserSpeech = createSpeechInput({
   onStatus: message => { micStatus.textContent = message; },
   onToggle: active => {
@@ -68,12 +66,10 @@ function bookVoice(zone) {
     dispatch('shot',{shot:String(zone),source:'voice'});
     return true;
 }
-let localClose=null,localStarting=false,localEpoch=0;
-let voiceTest=false,testTimer,testResults=[];
-const speech={get active(){return browserSpeech.active||!!localClose||localStarting;},clearRepeatGuard(){browserSpeech.clearRepeatGuard();},stop(){clearTimeout(testTimer);voiceTest=false;localEpoch++;localStarting=false;if(localClose){localClose();localClose=null;}browserSpeech.stop();},toggle(){if(this.active){this.stop();return;}if(!localChoice.checked){browserSpeech.toggle();return;}startLocal();}};
-const localChoice=document.createElement('input');localChoice.type='checkbox';const localLabel=document.createElement('label');localLabel.append(localChoice,' Lokal (experimentell)');localChoice.checked=false;localLabel.hidden=true;voiceControls.append(localLabel);
-const testButton=document.createElement('button');testButton.textContent='Sprachtest';voiceControls.append(testButton);
-const exportVoice=document.createElement('button');exportVoice.textContent='Sprachtest exportieren';voiceControls.append(exportVoice);
+const speech=browserSpeech;
+const diagnostics=document.createElement('details');const diagnosticTitle=document.createElement('summary');diagnosticTitle.textContent='Sprachdiagnose';diagnostics.append(diagnosticTitle);voiceControls.append(diagnostics);
+const testButton=document.createElement('button');testButton.textContent='Sprachtest';diagnostics.append(testButton);
+const exportVoice=document.createElement('button');exportVoice.textContent='Sprachtest exportieren';diagnostics.append(exportVoice);
 exportVoice.textContent='Testergebnisse anzeigen';
 exportVoice.onclick=()=>{try{
  const raw=localStorage.getItem(key+':voice-test');
@@ -87,10 +83,6 @@ exportVoice.onclick=()=>{try{
  const close=document.createElement('button');close.textContent='Schließen';close.onclick=()=>panel.close();panel.onclose=()=>panel.remove();
  panel.append(heading,field,copy,close);document.body.append(panel);panel.showModal();
  }catch{micStatus.textContent='Testergebnisse konnten nicht gelesen werden.';}};
-const calibrate=document.createElement('button');calibrate.textContent='Stimme kalibrieren';calibrate.hidden=true;voiceControls.append(calibrate);
-let templates={7:[],4:[],0:[]};try{templates=JSON.parse(localStorage.getItem(key+':voice-templates'))||templates;}catch{}
-async function startLocal(){if(![7,4,0].every(z=>templates[z]?.length>=3)){micStatus.textContent='Zuerst Stimme kalibrieren.';return;}const epoch=++localEpoch;localStarting=true;try{const close=await openLocal(x=>{if(epoch!==localEpoch||!localClose)return;const z=classify(x,templates);if(z!==null&&bookVoice(z))micStatus.textContent=z===7?'Treffer gebucht · lokal':'Daneben gebucht · lokal';});if(epoch!==localEpoch){close();return;}localClose=close;mic.textContent='Mikrofon aus';mic.setAttribute('aria-pressed','true');micStatus.textContent='Lokale Erkennung bereit';}catch{if(epoch===localEpoch){localStarting=false;browserSpeech.toggle();}}finally{if(epoch===localEpoch)localStarting=false;}}
-calibrate.onclick=async()=>{if(speech.active)speech.stop();const epoch=++localEpoch;localStarting=true;const next={7:[],4:[],0:[]};let close;const labels={7:'Treffer',4:'Daneben',0:'Störgeräusch über mindestens 0,2 Sekunden (z. B. mehrere Puckschläge)'};let z=7;try{micStatus.textContent='Kalibrierung: '+labels[z]+' (1/3)';close=await openLocal(x=>{if(epoch!==localEpoch)return;next[z].push(x);if(next[z].length===3){if(z===0){templates=next;try{localStorage.setItem(key+':voice-templates',JSON.stringify(next));}catch{}speech.stop();micStatus.textContent='Kalibrierung gespeichert';localChoice.checked=false;return;}z=z===7?4:0;}micStatus.textContent='Kalibrierung: '+labels[z]+' ('+(next[z].length+1)+'/3)';});if(epoch!==localEpoch){close();return;}localClose=close;mic.textContent='Mikrofon aus';}catch{micStatus.textContent='Kalibrierung nicht verfügbar';}finally{if(epoch===localEpoch)localStarting=false;}};
 testButton.onclick=()=>{
  speech.stop();
  const expected=Array.from({length:20},(_,i)=>i%4===3?4:7);
