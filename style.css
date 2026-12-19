@@ -163,3 +163,29 @@ summary { min-height: 32px; }
 .goal .miss.miss-flash {animation:miss-pulse .65s ease-out;}
 @keyframes miss-pulse {0%,35%{background:#ff243d;color:white;box-shadow:0 0 24px 8px #ff334b99;border-color:#fff;}100%{box-shadow:none;}}
 @media(prefers-reduced-motion:reduce){.goal .miss.miss-flash{animation:none}.goal .miss.last-miss{background:#e11d48;color:white;}}
+
+/* Large-screen training layout: same controls, no casting service. */
+@media (min-width: 760px) and (orientation: landscape) {
+  main,.masthead,footer,#voice-controls:not([hidden]) {width:min(100%,1800px);padding-inline:clamp(16px,2.4vw,48px);}
+  main {padding-block:12px 20px;}
+  .game-grid {grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(16px,2vw,36px);}
+  .game-heading h1 {font-size:clamp(2rem,4vw,4.5rem);}
+  .goal-frame {margin-block:8px 14px;}
+  .goal {height:clamp(220px,46vh,650px);aspect-ratio:auto;}
+  .goal.voice-goal .plate {width:min(100%,clamp(70px,15vh,190px));font-size:clamp(2rem,5vh,4rem);}
+  .goal .miss {font-size:clamp(1.1rem,2vw,2rem);padding:12px 22px;}
+  .scoreboard {padding:clamp(14px,1.5vw,28px);}
+  .metrics strong {font-size:clamp(2rem,4vw,4.5rem);line-height:1.15;}
+  .metrics span {font-size:clamp(.85rem,1.3vw,1.4rem);}
+  .scoreboard table,.series-summary table {font-size:clamp(.85rem,1.25vw,1.35rem);}
+  .puck-strip span {width:clamp(12px,1.5vw,24px);height:clamp(12px,1.5vw,24px);}
+  .game-actions button {min-height:48px;}
+  .instruction {font-size:clamp(.9rem,1.3vw,1.3rem);}
+}
+@media (min-width: 760px) and (orientation: portrait) {
+  .game-grid {grid-template-columns:1fr;}
+  .goal {max-height:44vh;}
+  .goal.voice-goal .plate {width:min(100%,120px);}
+  .metrics strong {font-size:2.5rem;}
+  .metrics span,.scoreboard table {font-size:1rem;}
+}
