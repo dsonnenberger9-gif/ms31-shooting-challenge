@@ -13,6 +13,11 @@ export function parseCommands(raw) {
     const pair=words[i]+' '+(words[i+1]||'');
     if(pair==='treff er'||pair==='treff a'){out.push(7);i++;continue;}
     const word=words[i];
+    // Recover complete repeated commands followed by an unfinished repetition.
+    const partial=word.match(/^((?:treffer|trefer|treffa|daneben)+)(?:tre|tref|treff|treffe|da|dan|dane|daneb|danebe)$/);
+    if(partial){for(const token of partial[1].match(/treffer|trefer|treffa|daneben/g))out.push(shotCommand(token));continue;}
+    // A documented phonetic variant is accepted only in a command-only phrase.
+    if(word==='töff'&&words.some(w=>shotCommand(w)!==null)&&words.every(w=>w==='töff'||shotCommand(w)!==null)){out.push(7);continue;}
     // Split concatenated complete commands, never infer missing repetitions.
     if(/^(?:treffer|trefer|treffa|daneben){2,}$/.test(word)){
       for(const token of word.match(/treffer|trefer|treffa|daneben/g))out.push(shotCommand(token));
@@ -53,7 +58,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     const current = () => active && recognition === session;
     const handled = new Map();
     let finalizedThrough=-1;
-    if(useBias && env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:5));}catch{}}
+    if(useBias && env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:10));}catch{}}
     let audioEnded=false;
     function recoverAfter(ms){clearTimeout(recovery);recovery=setTimeout(()=>{if(!current())return;recognition=null;try{session.abort();}catch{}listen();},ms);}
     let speechEndedAt=null;
