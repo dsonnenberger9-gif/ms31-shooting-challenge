@@ -260,24 +260,8 @@ function renderGame() {
   const shots = player.shots;
   const target = current && !current.playoff && ['target','reaction'].includes(game.mode) ? game.sequence[shots.length] : -1;
   const result = leaders.length > 1 ? 'Gleichstand' : rows.length === 1 ? 'Training beendet' : leaders.length ? 'Sieger: ' + rows[leaders[0]].name : '';
-  const best = game.mode === 'record' ? previousBest(player,game) : null;
-  let instruction = 'Getroffene Platte oder Daneben antippen.';
-  if (game.mode === 'classic') instruction = game.alternating
-    ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
-    : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
-  const lastHit = null; // No side assignment controls in the two-command mode.
-  if (game.mode === 'hits') instruction = 'Vier Treffer oder Pucklimit · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
-  if (game.mode === 'sides') instruction = 'Tippe auf „Links“, „Rechts“ oder „Daneben“.';
-  if (game.mode === 'sniper') {
-    const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
-    instruction = times.length
-      ? 'Bestmarke: ' + Math.min(...times) + ' Pucks für vier Ecken.'
-      : 'Triff alle vier Ecken. Mit der vierten Ecke endet dein Zug.';
-  }
-  if (current?.playoff) instruction = 'Stechen · Ein Puck pro Spieler. Jede Platte zählt.';
-  if (current?.reveal) instruction = 'Zielreihenfolge einprägen und dann auf Bereit tippen.';
-  else if (game.mode === 'memory') instruction = 'Ziele in der gemerkten Reihenfolge treffen.';
-  if (target >= 0) instruction = 'Nächstes Ziel · ' + (game.difficulty === 'hard' ? 'Präge dir die aufleuchtende Ecke ein.' : zones[target]);
+  const lastHit=null;
+  const instruction=current?.playoff?'Stechen · Ein Puck pro Spieler.': 'Vier Treffer oder Pucklimit · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
   const markup = `<div class="game-heading"><div><p class="eyebrow">${modes[game.mode][0]}${formatDifficulty(game)}</p>
     <h1>${escape(current ? player.name : result)}</h1></div>
     ${current ? `<span class="turn-count">${index + 1} / ${game.players.length}</span>` : ''}</div>
@@ -294,7 +278,7 @@ function renderGame() {
       <div><strong>${player.hits}</strong><span>Treffer</span></div><div><strong>${player.rate}%</strong><span>Quote</span></div></div>
     ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span class="active-player" aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',game.mode==='hits'?entry.hits:entry.score]))}
     ${game.tiebreak.length ? '<h3>Stechen</h3>' + table(['Runde','Treffer','Daneben'],game.tiebreak.map((round,i) => [i+1,...[true,false].map(hit => round.players.filter((_,k) => round.shots[k] !== undefined && (round.shots[k] !== 4) === hit).map(j => escape(rows[j].name)).join(', ') || '–')])) : ''}
-    ${game.mode === 'record' ? '<p>' + (best === null ? 'Erste Runde für deinen Rekord.' : 'Persönlicher Rekord: ' + best + ' Treffer' + (!current && player.hits > best ? ' · Neuer Rekord!' : '')) + '</p>' : ''}
+
     <div class="puck-strip" aria-label="Schussfolge">${Array.from({length:game.limit},(_,j) => `<span title="Puck ${j+1}: ${shots[j] ? (shots[j].correct ? 'Punkt' : 'Ohne Punkt') : 'Offen'}" class="${shots[j] ? (shots[j].correct ? 'good' : 'bad') : ''}"></span>`).join('')}</div>
     ${!current ? rows.map(entry => entry.awards.length ? `<p class="gold"><strong>${escape(entry.name)}</strong> · ${entry.awards.join(' · ')}</p>` : '').join('') : ''}
     </section></div>${seriesPanel()}`;
