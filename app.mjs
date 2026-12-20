@@ -1,6 +1,6 @@
 import {createSpeechInput} from './speech.mjs';
 import {zones, english, arrows, modes, difficultyLabels, usesDifficulty, formatDifficulty,
-  id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals} from './game.mjs';
+  id, createGame, stats, score, winners, turn, shoot, undo, validZone, latestGenericHit, createSeries, nextSeriesGame, seriesTotals, seriesAwards} from './game.mjs';
 
 const key = 'ms31-shooting-challenge-v1';
 const defaults = {
@@ -217,10 +217,11 @@ function seriesPanel() {
   const totals=seriesTotals(series,data.game);
   const completed=series.rounds.length;
   const final=series.ended || (series.limit && completed>=series.limit);
-  const leaders=totals.filter(p=>p.shots && (series.settings.mode==='classic'?p.wins===totals[0].wins&&p.fields===totals[0].fields&&p.shots===totals[0].shots:p.wins===totals[0].wins&&p.points===totals[0].points&&(series.settings.mode!=='speed'||p.time===totals[0].time)&&p.rate===totals[0].rate));
+  const awards=seriesAwards(totals);
   return `<section class="panel series-summary"><h2>${final?'Serienergebnis':'Serienwertung'} · ${completed}/${series.limit||'∞'} Partien</h2>
-  ${final && leaders.length?'<p class="gold">BEST SHOOTER: '+leaders.map(p=>escape(p.name)).join(' / ')+'</p>':''}
-  ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Siege','Pkt.','Sniper'],totals.map(p=>[escape(p.name),p.shots,p.hits,p.misses,p.rate.toFixed(1)+'%',p.wins,p.points,p.snipers]))}</section>`;
+  ${final&&awards.champions.length?'<p class="gold">SERIENSIEGER: '+awards.champions.map(p=>escape(p.name)).join(' / ')+' · '+awards.champions[0].wins+' Siege</p>':''}
+  ${final&&awards.shooters.length?'<p class="gold">BEST SHOOTER: '+awards.shooters.map(p=>escape(p.name)).join(' / ')+' · 4 Treffer mit '+awards.bestFour+' Pucks</p>':''}
+  ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Siege','Bestmarke'],totals.map(p=>[escape(p.name),p.shots,p.hits,p.misses,p.rate.toFixed(1)+'%',p.wins,p.bestFour===null?'–':p.bestFour+' Pucks']))}</section>`;
 }
 function updateGameView(markup) {
   const view = document.createElement('template');
