@@ -157,15 +157,23 @@ export function nextSeriesGame(series) {
 export function seriesTotals(series, current) {
   const games=[...series.rounds,...(current && !series.rounds.some(g=>g.id===current.id)?[current]:[])];
   return series.players.map(p=>{
-    const total={id:p.id,name:p.name,hits:0,shots:0,misses:0,wins:0,points:0,snipers:0,fields:0,time:0};
+    const total={id:p.id,name:p.name,hits:0,shots:0,misses:0,wins:0,points:0,snipers:0,fields:0,time:0,bestFour:null};
     for(const g of games){
       const index=g.players.findIndex(x=>x.id===p.id);
       if(index<0) continue;
       const shots=g.players[index].shots, st=stats(shots,g.limit,g.mode);
-      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=g.mode==='hits'?st.hits:['classic','speed'].includes(g.mode)?st.unique:score(g,shots);total.time+=g.mode==='speed'&&st.fourAt?(shots[st.fourAt-1].elapsed||0):0;total.fields+=st.unique;total.snipers+=Number(!!st.fourAt);
+      total.hits+=st.hits;total.shots+=shots.length;total.misses+=st.misses;total.points+=g.mode==='hits'?st.hits:['classic','speed'].includes(g.mode)?st.unique:score(g,shots);total.time+=g.mode==='speed'&&st.fourAt?(shots[st.fourAt-1].elapsed||0):0;total.fields+=st.unique;total.snipers+=Number(g.mode==='hits'?st.hits>=4:!!st.fourAt);
+      if(g.mode==='hits'&&st.hits>=4){let hits=0;const four=shots.findIndex(x=>x.zone!==4&&++hits===4)+1;if(four>0)total.bestFour=total.bestFour===null?four:Math.min(total.bestFour,four);}
       const w=winners(g);if(g.finishedAt && w.length===1 && w[0]===index)total.wins++;
       for(const round of g.tiebreak){const j=round.players.indexOf(index);if(j>=0 && round.shots[j]!==undefined){total.shots++;if(round.shots[j]!==4)total.hits++;else total.misses++;}}
     }
     return {...total,rate:total.shots?100*total.hits/total.shots:0};
   }).sort((a,b)=>series.settings.mode==='classic'?(b.wins-a.wins||b.fields-a.fields||a.shots-b.shots):(b.wins-a.wins||b.points-a.points||(series.settings.mode==='speed'?a.time-b.time:0)||b.rate-a.rate));
+}
+
+export function seriesAwards(totals){
+  const played=totals.filter(p=>p.shots>0);
+  const wins=Math.max(0,...played.map(p=>p.wins));
+  const best=Math.min(Infinity,...played.filter(p=>p.bestFour!=null).map(p=>p.bestFour));
+  return {champions:played.filter(p=>p.wins===wins),shooters:played.filter(p=>p.bestFour!=null&&p.bestFour===best),bestFour:Number.isFinite(best)?best:null};
 }
