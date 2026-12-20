@@ -189,3 +189,34 @@ summary { min-height: 32px; }
   .metrics strong {font-size:2.5rem;}
   .metrics span,.scoreboard table {font-size:1rem;}
 }
+
+/* Tablet / mirrored television: large scores and compact secondary controls. */
+@media (min-width:760px) and (orientation:landscape) {
+  .masthead {position:static;padding-block:8px;}
+  #voice-controls:not([hidden]) {padding-block:6px;gap:8px;}
+  #voice-controls details {margin-left:auto;border:0;padding:0;}
+  #voice-controls details summary {font-size:.85rem;color:var(--muted);}
+  .game-heading {align-items:center;margin-bottom:4px;}
+  .game-heading h1 {margin:0;color:#fff;}
+  .game-heading .eyebrow {margin-bottom:2px;}
+  .game-grid {align-items:stretch;}
+  .goal {height:clamp(200px,40dvh,600px);}
+  .goal-frame {margin-block:5px 12px;}
+  .scoreboard {display:flex;flex-direction:column;justify-content:center;}
+  .scoreboard h2 {font-size:clamp(1.1rem,2vw,2rem);}
+  .scoreboard .metrics {gap:10px;}
+  .scoreboard .metrics div {padding:10px 4px;}
+  .scoreboard .metrics div:nth-child(2) strong {color:#86efac;}
+  .scoreboard tr:has(.active-player) {background:#294637;color:#fff;}
+  .series-summary {margin-top:12px;padding:12px 16px;}
+  .series-summary h2 {margin-bottom:4px;}
+  .series-summary th,.series-summary td {padding-block:5px;}
+  .game-actions button {min-height:44px;}
+  footer {padding-block:6px;}
+}
+@media (min-width:760px) and (orientation:portrait) {
+  .scoreboard tr:has(.active-player) {background:#294637;}
+  .scoreboard .metrics div:nth-child(2) strong {color:#86efac;}
+  .scoreboard td,.scoreboard th {padding:10px 5px;}
+}
+dialog {max-width:min(92vw,640px);max-height:85dvh;overflow:auto;color:var(--ice);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;}
