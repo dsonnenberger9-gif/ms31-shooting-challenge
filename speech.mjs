@@ -29,7 +29,7 @@ export function parseCommands(raw) {
 export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env = globalThis) {
   const Recognition = env.SpeechRecognition || env.webkitSpeechRecognition;
   let active = false;
-  let recognition, restart, recovery;
+  let recognition, restart, recovery, renewal, watchdog;
   let failures = 0;
   let useBias=true;
   const now = () => env.performance?.now() ?? performance.now();
@@ -37,7 +37,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
   function stop(message = 'Mikrofon aus') {
     active = false;
     clearTimeout(restart);
-    clearTimeout(recovery);
+    clearTimeout(recovery);clearTimeout(renewal);clearTimeout(watchdog);
     const previous = recognition;
     recognition = null;
     onToggle(false);
@@ -47,6 +47,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
 
   function listen() {
     if (!active) return;
+    clearTimeout(renewal);clearTimeout(watchdog);
     let session;
     try { session = new Recognition(); } catch { stop('Spracherkennung konnte nicht initialisiert werden.'); return; }
     recognition = session;
@@ -62,9 +63,12 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     let audioEnded=false;
     function recoverAfter(ms){clearTimeout(recovery);recovery=setTimeout(()=>{if(!current())return;recognition=null;try{session.abort();}catch{}listen();},ms);}
     let speechEndedAt=null;
-    let lastResultAt=now(), renewal;
+    let lastResultAt=now();
+    let blockedSince=null;
+    function recycle(reason){if(!current())return;clearTimeout(renewal);clearTimeout(watchdog);clearTimeout(recovery);onDiagnostic?.({type:'restart',ms:now(),reason});onStatus('Mikrofon verbindet sich erneut …');recognition=null;try{session.abort();}catch{}restart=setTimeout(listen,100);}
+    function armWatchdog(){clearTimeout(watchdog);watchdog=setTimeout(()=>recycle('no-results'),8000);}
     let accepted=0;
-    function renewWhenQuiet(){clearTimeout(renewal);if(accepted<24)return;renewal=setTimeout(()=>{if(!current())return;if(now()-lastResultAt<900){renewWhenQuiet();return;}recognition=null;try{session.abort();}catch{}listen();},1000);}
+    function renewWhenQuiet(){clearTimeout(renewal);if(accepted<20&&blockedSince===null)return;renewal=setTimeout(()=>{if(!current())return;if(now()-lastResultAt<900){renewWhenQuiet();return;}recycle('quiet-renewal');},1000);}
 
     
     session.onspeechstart=()=>{speechEndedAt=null;};
@@ -72,6 +76,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     session.onaudiostart = () => {
       if (!current()) return;
       audioEnded=false;
+      armWatchdog();
       clearTimeout(recovery);
       onStatus(session.processLocally?'Mikrofon bereit · lokal':'Mikrofon bereit');
     };
@@ -83,7 +88,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     };
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
-      lastResultAt=now();
+      lastResultAt=now();armWatchdog();
       if(audioEnded)recoverAfter(1200);
       renewWhenQuiet();
       // Retain booked interim positions until finalization, even if an interim result disappears.
@@ -109,7 +114,12 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
         for(let i=0;i<booked.length;i++){
           if(i<commands.length&&commands[i]!==null&&commands[i]!==booked[i])conflict=true;
         }
-        if(!conflict){
+        if(conflict){
+          if(blockedSince===null){blockedSince=now();onDiagnostic?.({type:'conflict',ms:now(),index,booked:booked.slice(),commands});}
+          if(now()-blockedSince>=900){recycle('persistent-revision');return;}
+          renewWhenQuiet();
+        }else{
+          blockedSince=null;
           for(let i=booked.length;i<commands.length&&current();i++){
             const zone=commands[i];
             if(zone===null)break;
@@ -144,7 +154,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     session.onend = () => {
       if (!current()) return;
       clearTimeout(recovery);
-      clearTimeout(renewal);
+      clearTimeout(renewal);clearTimeout(watchdog);
       recognition = null;
       restart = setTimeout(listen,failures ? Math.min(1500,100*failures) : 0);
     };
