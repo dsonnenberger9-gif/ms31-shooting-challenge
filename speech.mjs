@@ -58,10 +58,14 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     const current = () => active && recognition === session;
     const handled = new Map();
     let finalizedThrough=-1;
-    if(useBias && env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,word==='Treffer'?10:10));}catch{}}
+    if(useBias && env.SpeechRecognitionPhrase && 'phrases' in session){try{session.phrases=['Treffer','Daneben'].map(word=>new env.SpeechRecognitionPhrase(word,10));}catch{}}
     let audioEnded=false;
     function recoverAfter(ms){clearTimeout(recovery);recovery=setTimeout(()=>{if(!current())return;recognition=null;try{session.abort();}catch{}listen();},ms);}
     let speechEndedAt=null;
+    let lastResultAt=now(), renewal;
+    let accepted=0;
+    function renewWhenQuiet(){clearTimeout(renewal);if(accepted<24)return;renewal=setTimeout(()=>{if(!current())return;if(now()-lastResultAt<900){renewWhenQuiet();return;}recognition=null;try{session.abort();}catch{}listen();},1000);}
+
     
     session.onspeechstart=()=>{speechEndedAt=null;};
     session.onspeechend=()=>{speechEndedAt=now();};
@@ -79,7 +83,9 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     };
     session.onresult = ({resultIndex,results}) => {
       if (!current()) return;
+      lastResultAt=now();
       if(audioEnded)recoverAfter(1200);
+      renewWhenQuiet();
       // Retain booked interim positions until finalization, even if an interim result disappears.
       for (let index = resultIndex; index < results.length; index++) {
         if(!current())break;
@@ -109,6 +115,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
             if(zone===null)break;
             if(!onShot(zone)){booked.push(zone);continue;}
             booked.push(zone);
+            accepted++;renewWhenQuiet();
             failures=0;
             onStatus((zone===7?'✓ Treffer gebucht':'✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(now()-speechEndedAt))+' ms nach Sprachende'));
           }
@@ -137,6 +144,7 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
     session.onend = () => {
       if (!current()) return;
       clearTimeout(recovery);
+      clearTimeout(renewal);
       recognition = null;
       restart = setTimeout(listen,failures ? Math.min(1500,100*failures) : 0);
     };
