@@ -60,10 +60,12 @@ const browserSpeech = createSpeechInput({
   },
   onShot: bookVoice
 });
+let voiceRenderPending=false;
 function bookVoice(zone) {
     if (screen !== 'game' || data.game?.mode !== 'hits' || !turn(data.game)) return false;
     if (document.querySelector('dialog[open]')) return false;
-    dispatch('shot',{shot:String(zone),source:'voice'});
+    actions.shot({shot:String(zone),source:'voice'});
+    if(!voiceRenderPending){voiceRenderPending=true;requestAnimationFrame(()=>{voiceRenderPending=false;if(screen==='game')render('shot',{source:'voice'});});}
     return true;
 }
 const speech=browserSpeech;
