@@ -85,27 +85,29 @@ exportVoice.onclick=()=>{try{
  const close=document.createElement('button');close.textContent='Schließen';close.onclick=()=>panel.close();panel.onclose=()=>panel.remove();
  panel.append(heading,field,copy,close);document.body.append(panel);panel.showModal();
  }catch{micStatus.textContent='Testergebnisse konnten nicht gelesen werden.';}};
-testButton.onclick=()=>{
+function startVoiceTest(total=20){
  speech.stop();
- const expected=Array.from({length:20},(_,i)=>i%4===3?4:7);
+ const expected=Array.from({length:total},(_,i)=>i%4===3?4:7);
  const results=[],events=[];
  let tester,done=false,timer;
  const panel=document.createElement('dialog');
- const heading=document.createElement('h2');heading.textContent='Browser-Sprachtest';
- const prompt=document.createElement('p');prompt.textContent='Sprich 5-mal: Treffer Treffer Treffer Daneben – ohne künstliche Pausen.';
- const count=document.createElement('p');count.textContent='0/20 erkannt';
+ const heading=document.createElement('h2');heading.textContent=total===100?'Sprach-Dauertest':'Browser-Sprachtest';
+ const prompt=document.createElement('p');prompt.textContent='Sprich '+total/4+'-mal: Treffer Treffer Treffer Daneben – ohne künstliche Pausen.';
+ const count=document.createElement('p');count.textContent='0/'+total+' erkannt';
  const finish=document.createElement('button');finish.textContent='Test beenden und speichern';
  function complete(){if(done)return;done=true;clearTimeout(timer);tester?.dispose();
  const actual=results.map(x=>x.actual);
  const dp=Array.from({length:expected.length+1},(_,i)=>Array.from({length:actual.length+1},(_,j)=>i===0?j:j===0?i:0));
  for(let i=1;i<=expected.length;i++)for(let j=1;j<=actual.length;j++)dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+(expected[i-1]===actual[j-1]?0:1));
- const report={date:new Date().toISOString(),engine:'browser',expected,actual,editDistance:dp[expected.length][actual.length],results,events};
- try{localStorage.setItem(key+':voice-test',JSON.stringify(report));micStatus.textContent='Browser-Test gespeichert: '+actual.length+'/20 Befehle';}catch{micStatus.textContent='Speichern fehlgeschlagen';}
+ const report={date:new Date().toISOString(),engine:'browser',version:document.querySelector('footer span')?.textContent,expected,actual,editDistance:dp[expected.length][actual.length],results,events};
+ try{localStorage.setItem(key+':voice-test',JSON.stringify(report));micStatus.textContent='Browser-Test gespeichert: '+actual.length+'/'+total+' Befehle · '+dp[expected.length][actual.length]+' Abweichungen';}catch{micStatus.textContent='Speichern fehlgeschlagen';}
  panel.close();}
  finish.onclick=complete;panel.oncancel=e=>{e.preventDefault();complete();};panel.onclose=()=>panel.remove();panel.append(heading,prompt,count,finish);document.body.append(panel);panel.showModal();
- tester=createSpeechInput({onDiagnostic(event){events.push({type:'recognition',...event});},onStatus(message){events.push({ms:performance.now(),message});},onToggle(){},onShot(zone){results.push({actual:zone,ms:performance.now()});count.textContent=results.length+'/20 erkannt';return true;}});
- timer=setTimeout(complete,60000);tester.toggle();
+ tester=createSpeechInput({onDiagnostic(event){events.push({type:'recognition',...event});},onStatus(message){events.push({ms:performance.now(),message});},onToggle(){},onShot(zone){results.push({actual:zone,ms:performance.now()});count.textContent=results.length+'/'+total+' erkannt';return true;}});
+ timer=setTimeout(complete,total===100?300000:60000);tester.toggle();
 };
+testButton.onclick=()=>startVoiceTest(20);
+const enduranceButton=document.createElement('button');enduranceButton.textContent='Dauertest (100)';enduranceButton.onclick=()=>startVoiceTest(100);diagnostics.insertBefore(enduranceButton,exportVoice);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&speech.active)speech.stop();});
 mic.onclick = () => {if(!speech.active){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audioContext??=new Audio();audioContext.resume().catch(()=>{});}}catch{}}speech.toggle();};
 
@@ -264,7 +266,7 @@ function renderGame() {
     ? 'Nach jedem Schuss wechselt der Spieler. Vier verschiedene Ecken beenden deinen Zug.'
     : 'Triff alle vier unterschiedlichen Felder. Danach wechselt der Spieler.';
   const lastHit = null; // No side assignment controls in the two-command mode.
-  if (game.mode === 'hits') instruction = 'Vier Treffer oder Pucklimit. Sag „Treffer“ oder „Daneben“. · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
+  if (game.mode === 'hits') instruction = 'Vier Treffer oder Pucklimit · '+(game.alternating?'Wechsel nach jedem Schuss':'Wechsel nach dem ganzen Zug');
   if (game.mode === 'sides') instruction = 'Tippe auf „Links“, „Rechts“ oder „Daneben“.';
   if (game.mode === 'sniper') {
     const times = rows.filter((_,i) => i !== index).map(entry => entry.fourAt).filter(Boolean);
@@ -290,7 +292,7 @@ function renderGame() {
     <section class="panel scoreboard"><h2>Live-Tabelle</h2><div class="metrics">
       <div><strong>${current?.playoff ? 1 : current ? game.limit - shots.length : 0}</strong><span>Pucks übrig</span></div>
       <div><strong>${player.hits}</strong><span>Treffer</span></div><div><strong>${player.rate}%</strong><span>Quote</span></div></div>
-    ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',game.mode==='hits'?entry.hits:entry.score]))}
+    ${table(['Spieler','Schüsse','Treffer','Fehl','Quote','Pkt.'],rows.map((entry,i) => [`${i === current?.index ? '<span class="active-player" aria-label="Am Zug">▸ </span>' : ''}${escape(entry.name)}`,`${entry.shots.length}/${game.limit}`,entry.hits,entry.misses,entry.rate+'%',game.mode==='hits'?entry.hits:entry.score]))}
     ${game.tiebreak.length ? '<h3>Stechen</h3>' + table(['Runde','Treffer','Daneben'],game.tiebreak.map((round,i) => [i+1,...[true,false].map(hit => round.players.filter((_,k) => round.shots[k] !== undefined && (round.shots[k] !== 4) === hit).map(j => escape(rows[j].name)).join(', ') || '–')])) : ''}
     ${game.mode === 'record' ? '<p>' + (best === null ? 'Erste Runde für deinen Rekord.' : 'Persönlicher Rekord: ' + best + ' Treffer' + (!current && player.hits > best ? ' · Neuer Rekord!' : '')) + '</p>' : ''}
     <div class="puck-strip" aria-label="Schussfolge">${Array.from({length:game.limit},(_,j) => `<span title="Puck ${j+1}: ${shots[j] ? (shots[j].correct ? 'Punkt' : 'Ohne Punkt') : 'Offen'}" class="${shots[j] ? (shots[j].correct ? 'good' : 'bad') : ''}"></span>`).join('')}</div>
