@@ -86,30 +86,37 @@ export function createSpeechInput({onStatus,onToggle,onShot,onDiagnostic}, env =
         if(index<=finalizedThrough)continue;
         const result=results[index];
         onDiagnostic?.({ms:now(),index,final:result.isFinal,transcripts:Array.from(result).map(a=>a.transcript)});
-        const parse=parseCommands;
-        let commands=parse(result[0].transcript);
-        if(result.isFinal&&commands.every(z=>z===null)&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
-          const alternatives=Array.from(result).slice(1).map(a=>parse(a.transcript)).filter(a=>a.length&&a.every(z=>z!==null));
-          if(alternatives.length>=2&&alternatives.every(a=>a.join(',')===alternatives[0].join(',')))commands=alternatives[0];
-        }
-        // Commit a clean prefix immediately, even when the next word is unfinished.
-        if(!result.isFinal&&!/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript)){
-          const unknown=commands.indexOf(null);
-          if(unknown>0&&commands.slice(unknown).every(z=>z===null))commands=commands.slice(0,unknown);
-        }
-        if(/(?:\bnicht\b|\bkein\w*\b)/i.test(result[0].transcript))commands=[];
-        else commands=commands.filter(z=>z!==null);
-        if(!commands.length||commands.some(z=>z===null)){if(result.isFinal){handled.delete(index);finalizedThrough=index;onStatus('Sag Treffer oder Daneben.');}continue;}
         const booked=handled.get(index)||[];
-        // Already booked positions remain immutable; process newly appended positions.
-        // A revised earlier hypothesis must not block later commands.
-        for(let i=booked.length;i<commands.length&&current();i++){
-          const zone=commands[i],time=now();
-
-          if(!onShot(zone)){handled.set(index,commands.slice());break;}
-          booked.push(zone);handled.set(index,booked);
-          failures=0;
-          onStatus((zone===7?'✓ Treffer gebucht':'✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(time-speechEndedAt))+' ms nach Sprachende'));
+        const negative=/(?:\bnicht\b|\bkein\w*\b)/i;
+        const parse=raw=>negative.test(raw)?[]:parseCommands(raw);
+        let commands=parse(result[0].transcript);
+        // Unknown interior words retain their positions. Never shift a booked miss
+        // into a new shot merely because an earlier word was corrected.
+        if(result.isFinal && !negative.test(result[0].transcript)){
+          const alternatives=Array.from(result).slice(1).map(a=>parse(a.transcript));
+          if(alternatives.length>=2 && alternatives.every(a=>a.length&&a.every(z=>z!==null)&&a.join(',')===alternatives[0].join(',')) &&
+             booked.every((z,i)=>z===null||alternatives[0][i]===z))commands=alternatives[0];
+        }
+        // Commit only a contiguous, understood prefix. A conflicting revision
+        // cannot create a duplicate; an unresolved gap is reported at finalization.
+        let conflict=false;
+        for(let i=0;i<booked.length;i++){
+          if(i<commands.length&&commands[i]!==null&&commands[i]!==booked[i])conflict=true;
+        }
+        if(!conflict){
+          for(let i=booked.length;i<commands.length&&current();i++){
+            const zone=commands[i];
+            if(zone===null)break;
+            if(!onShot(zone)){booked.push(zone);continue;}
+            booked.push(zone);
+            failures=0;
+            onStatus((zone===7?'✓ Treffer gebucht':'✕ Daneben gebucht')+(speechEndedAt===null?' · direkt':' · '+Math.max(0,Math.round(now()-speechEndedAt))+' ms nach Sprachende'));
+          }
+          handled.set(index,booked);
+        }
+        if(result.isFinal&&(conflict||commands.slice(booked.length).includes(null))){
+          onStatus('Sprachfolge unklar – Spielstand prüfen.');
+          onDiagnostic?.({type:'uncertain',ms:now(),index,booked:booked.slice(),commands});
         }
         if(result.isFinal){handled.delete(index);finalizedThrough=index;}
       }
